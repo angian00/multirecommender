@@ -74,6 +74,8 @@
 const $ = id => document.getElementById(id);
 const PAGE_SIZE = 48;
 const CONFIDENCE = { verified: "audio originale e sottotitoli confermati", probable: "versione originale probabile", unverified: "lingua da verificare" };
+// Su iPad e telefoni (Safari su iPad si dichiara un Mac) i link devono aprire l'app del servizio.
+const HAS_APPS = /iPad|iPhone|Android/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const languages = new Intl.DisplayNames("it", { type: "language" });
 const filters = { view: "all", type: "all", service: "all", genre: "", unverified: false };
 try { Object.assign(filters, JSON.parse(localStorage.getItem("filters"))); } catch {}
@@ -180,7 +182,7 @@ function openDetail(item) {
       make("p", { className: "muted", textContent: facts.filter(Boolean).join(" · ") }),
       make("p", { textContent: `Voto previsto ${score(item.score)}${item.imdb_score ? ` · IMDb ${score(item.imdb_score)}` : ""}` }),
       ...item.offers.map(offer => make("div", { className: "offers" },
-        make("a", { className: "button", href: offer.url, target: "_blank", rel: "noreferrer", textContent: `Apri su ${offer.service}` }),
+        make("a", { className: "button", href: HAS_APPS ? offer.app_url : offer.url, target: "_blank", rel: "noreferrer", textContent: `Apri su ${offer.service}` }),
         make("span", { className: "small muted", textContent: CONFIDENCE[offer.confidence] }))),
       item.reasons.length ? make("ul", {}, ...item.reasons.map(reason => make("li", { textContent: reason }))) : null,
       make("p", { textContent: item.overview }),

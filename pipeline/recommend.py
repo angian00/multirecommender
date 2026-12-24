@@ -173,7 +173,12 @@ def main() -> None:
                 info["language"], offer, service["default_confidence"], config["subtitle_languages"]
             )
             if confidence:
-                offers.append({"service": service["name"], "url": justwatch.app_url(offer["url"]), "confidence": confidence})
+                offers.append({
+                    "service": service["name"],
+                    "url": offer["url"],
+                    "app_url": justwatch.app_url(offer["url"]),
+                    "confidence": confidence,
+                })
         if not offers:
             discarded += 1
             continue
@@ -202,7 +207,7 @@ def main() -> None:
     kept = pick(items, watchlist)
     generated = datetime.datetime.now().astimezone().isoformat(timespec="minutes")
     store.save("recommendations", {"generated": generated, "services": [s["name"] for s in config["services"]], "items": kept})
-    print(f"Scartati perché senza versione originale o sottotitoli: {discarded}")
+    print(f"Scartati (lingua non adatta o non inclusi nel mio abbonamento): {discarded}")
     print(f"Raccomandazioni salvate: {len(kept)} su {len(items)} titoli validi")
 
 

@@ -37,7 +37,7 @@ HBO_URL = re.compile(r"https://www\.hbomax\.com/.*?/(movie|show)s?/(?:[^/]+/)*?(
 
 
 def app_url(url: str) -> str:
-    """Corregge i link che l'app del servizio non riconoscerebbe."""
+    """Link da usare dove c'è l'app del servizio; da un browser senza app può non funzionare."""
     match = HBO_URL.match(url)
     return f"https://play.hbomax.com/{match[1]}/{match[2]}" if match else url
 
