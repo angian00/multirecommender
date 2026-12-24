@@ -15,8 +15,8 @@ I canali di HBO Max e NOW sono verificati. Quelli di Disney+, TIMVision e RaiPla
 
 | Servizio | Canale | Contatto verificato | Storico atteso | Stato |
 | --- | --- | --- | --- | --- |
-| Amazon (Prime Video, Kindle) | Pagina "Richiedi i miei dati" | Sì (percorso da controllare) | Alto | Da inviare |
-| HBO Max | Modulo per le richieste sui diritti individuali | Sì | Medio | Da inviare |
+| Amazon (Prime Video, Kindle) | Pagina "Richiedi i miei dati" | Sì (percorso da controllare) | Alto | Inviata il 24/12/2026 (risposta entro il 24/01/2027) |
+| HBO Max | Modulo per le richieste sui diritti individuali | Sì | Medio | Inviata il 24/12/2026 (risposta entro il 24/01/2027) |
 | NOW | Email privacy@sky.it | Sì (per Sky Italia) | Medio | Da inviare |
 | Disney+ | Modulo nell'informativa Disney per l'UE | No | Medio | Da inviare |
 | TIMVision | Contatti nell'informativa TIM Entertainment | No | Basso | Da inviare |
