@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from pipeline import store, sync_review_lists
-from pipeline.review_server import ReviewError, ReviewSession, make_handler
+from pipeline.app_server import ReviewError, ReviewSession, make_handler
 from pipeline.series_candidates import Candidates
 
 
@@ -28,6 +28,10 @@ class ReviewTestCase(unittest.TestCase):
             target.start()
             self.addCleanup(target.stop)
         store.save("ratings", {"tv:1": {"rating": 8, "date": "2013-01-01", "source": "imdb"}})
+        store.save("recommendations", {"generated": "x", "services": [], "items": [
+            {"key": "movie:50", "title": "Film", "original_title": "Movie", "language": "en", "year": 2000},
+            {"key": "tv:2", "title": "Serie 2", "original_title": "Series 2", "language": "en", "year": 2001},
+        ]})
         self.client = MagicMock()
         self.client.get.return_value = {"results": [result(9, 10)]}
         self.candidates = Candidates(self.client)
@@ -84,6 +88,21 @@ class SessionTest(ReviewTestCase):
         self.client.rate.assert_not_called()
         self.assertEqual(store.load("ratings")["tv:1"]["date"], "2013-01-01")
         self.assertEqual(store.load("reviews")["tv:1"]["status"], "abandoned")
+
+    def test_recommendations_follow_answers(self):
+        def recommended():
+            return {item["key"]: item["in_watchlist"] for item in self.session.recommendations()["items"]}
+
+        self.assertEqual(recommended(), {"movie:50": False, "tv:2": False})
+        self.session.answer("movie:50", "watchlist", None)
+        self.session.answer("tv:2", "watching", 7)
+        self.assertEqual(recommended(), {"movie:50": True})
+        self.assertEqual(store.load("titles")["movie:50"]["type"], "movie")
+        self.session.answer("movie:50", "dismissed", None)
+        self.assertEqual(recommended(), {})
+        self.client.set_watchlist.assert_called_with(77, "movie:50", False)
+        self.session.undo()
+        self.assertEqual(recommended(), {"movie:50": True})
 
     def test_nothing_is_saved_when_tmdb_fails(self):
         self.client.rate.side_effect = urllib.error.URLError("offline")
@@ -148,8 +167,8 @@ class AccessTest(ReviewTestCase):
 class ListTest(ReviewTestCase):
     def test_sync_adds_missing_and_removes_only_changed(self):
         store.save("reviews", {"tv:2": {"status": "seen"}, "tv:3": {"status": "abandoned"}})
-        store.save("review_lists", {"seen": 11, "abandoned": 12})
-        remote = {"/list/11": ["3", "50"], "/list/12": ["3"]}
+        store.save("review_lists", {"seen": 11, "abandoned": 12, "watching": 13})
+        remote = {"/list/11": ["3", "50"], "/list/12": ["3"], "/list/13": []}
 
         def v4(method, path, body=None, **params):
             return {"total_pages": 1, "results": [{"media_type": "tv", "id": i} for i in remote[path]]} if method == "GET" else {}

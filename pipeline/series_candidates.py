@@ -8,12 +8,17 @@ from concurrent.futures import ThreadPoolExecutor
 from pipeline import store
 from pipeline.tmdb import TmdbClient
 
-CACHE_FILE = store.DATA_DIR / "cache" / "series_candidates.json"
+CACHE_FILE = store.DATA_DIR / "cache" / "series_candidates_v2.json"
 CACHE_SECONDS = 7 * 24 * 3600
 GLOBAL_PAGES, ITALIAN_PAGES = 25, 5
 SIMILAR_MIN_RATING = 7
 ANIMATION_GENRE = 16
 EXCLUDED_GENRES = "10763|10764|10767"  # notiziari, reality, talk show
+GENRE_NAMES = {
+    16: "Animazione", 18: "Dramma", 35: "Commedia", 37: "Western", 80: "Crime", 99: "Documentario", 9648: "Mistero",
+    10751: "Famiglia", 10759: "Azione e avventura", 10762: "Bambini", 10765: "Fantascienza e fantasy",
+    10766: "Soap", 10768: "Guerra e politica",
+}
 
 
 def to_item(result: dict) -> dict:
@@ -26,6 +31,7 @@ def to_item(result: dict) -> dict:
         "poster": result.get("poster_path"),
         "overview": result.get("overview") or "",
         "votes": result["vote_count"],
+        "genres": [GENRE_NAMES[genre] for genre in result["genre_ids"] if genre in GENRE_NAMES],
         "animation": ANIMATION_GENRE in result["genre_ids"],
     }
 
@@ -78,7 +84,7 @@ class Candidates:
         """Ordina per notorietà e somiglianza, corrette con le risposte già date."""
         seen, asked = {}, {}
         for key, review in reviews.items():
-            if key in self.items and review["status"] != "watchlist":
+            if key in self.items and review["status"] not in ("watchlist", "dismissed"):
                 group = self._group(self.items[key])
                 asked[group] = asked.get(group, 0) + 1
                 seen[group] = seen.get(group, 0) + (review["status"] != "unseen")

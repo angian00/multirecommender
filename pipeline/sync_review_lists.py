@@ -1,4 +1,4 @@
-"""Copia in due liste private di TMDB le serie viste senza voto e quelle abbandonate (con o senza voto).
+"""Copia in tre liste private di TMDB i titoli visti senza voto, abbandonati e in corso (questi due con o senza voto).
 
 Uso: python3 -m pipeline.sync_review_lists
 """
@@ -6,7 +6,7 @@ Uso: python3 -m pipeline.sync_review_lists
 from pipeline import store
 from pipeline.tmdb import TmdbClient, read_setting
 
-LIST_NAMES = {"seen": "Viste senza voto", "abandoned": "Abbandonate"}
+LIST_NAMES = {"seen": "Viste senza voto", "abandoned": "Abbandonate", "watching": "In corso"}
 
 
 def list_items(client: TmdbClient, list_id: int) -> set[str]:

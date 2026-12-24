@@ -1,6 +1,6 @@
-"""Pagina locale per registrare in fretta le serie già viste.
+"""Webapp locale: raccomandazioni (/) e recupero delle serie già viste (/serie).
 
-Uso: python3 -m pipeline.review_server [--port 8765] [--lan]
+Uso: python3 -m pipeline.app_server [--port 8765] [--lan]
 
 Voti e watchlist vengono scritti subito su TMDB; tutte le risposte sono salvate
 in data/reviews.json. Ascolta solo su questo computer; con --lan anche sulla rete
@@ -22,10 +22,14 @@ from pipeline import store
 from pipeline.series_candidates import SIMILAR_MIN_RATING, Candidates
 from pipeline.tmdb import TmdbClient, read_setting
 
-PAGE = Path(__file__).with_name("review.html")
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+PAGES = {"/": "index.html", "/serie": "series.html"}
 KEY_FILE = store.DATA_DIR / "cache" / "lan_key"
 KEY_COOKIE = "review_key"
-STATUSES = ("rated", "seen", "abandoned", "unseen", "watchlist")
+# "watching" = in corso di visione, "dismissed" = non mi interessa: non riproporre.
+STATUSES = ("rated", "seen", "abandoned", "watching", "unseen", "watchlist", "dismissed")
+RATEABLE = ("rated", "abandoned", "watching")
+STILL_RECOMMENDED = ("unseen", "watchlist")
 
 
 class ReviewError(Exception):
@@ -39,6 +43,11 @@ class ReviewSession:
         self._history: list[tuple[str, dict]] = []
         self._data = {name: store.load(name) for name in ("reviews", "ratings", "watchlist")}
         self._titles = store.load("titles")
+        self._recommendations = store.load("recommendations")
+        self._recommended = {item["key"]: item for item in self._recommendations.get("items", [])}
+
+    def _item(self, key: str) -> dict | None:
+        return self._candidates.items.get(key) or self._recommended.get(key)
 
     def _state(self, key: str) -> dict:
         return {name: records.get(key) for name, records in self._data.items()}
@@ -65,16 +74,21 @@ class ReviewSession:
 
     def _save_title(self, key: str) -> None:
         if key not in self._titles:
-            item = self._candidates.items[key]
-            fields = ("title", "original_title", "original_language", "year")
-            self._titles[key] = {"type": "tv", "tmdb_id": int(key[3:]), "imdb_id": None, **{f: item[f] for f in fields}}
+            item = self._item(key)
+            media_type, tmdb_id = key.split(":")
+            language = item.get("original_language") or item.get("language")
+            self._titles[key] = {
+                "type": media_type, "tmdb_id": int(tmdb_id), "imdb_id": None,
+                "title": item["title"], "original_title": item["original_title"],
+                "original_language": language, "year": item["year"],
+            }
             store.save("titles", self._titles)
 
     def answer(self, key: str, status: str, rating: int | None) -> None:
-        if key not in self._candidates.items or status not in STATUSES:
-            raise ReviewError("Serie o risposta sconosciuta")
-        # Una serie abbandonata può avere un voto; per gli altri stati il voto non ha senso.
-        if status == "rated" or (status == "abandoned" and rating is not None):
+        if not self._item(key) or status not in STATUSES:
+            raise ReviewError("Titolo o risposta sconosciuta")
+        # Una serie abbandonata o in corso può avere un voto; per gli altri stati il voto non ha senso.
+        if status == "rated" or (status in RATEABLE and rating is not None):
             has_rating = True
         elif rating is None:
             has_rating = False
@@ -85,7 +99,7 @@ class ReviewSession:
         with self._lock:
             current = self._state(key)
             if current["ratings"] and not current["reviews"] and not has_rating:
-                raise ReviewError("Questa serie ha già un voto: puoi cambiarlo, non toglierlo")
+                raise ReviewError("Questo titolo ha già un voto: puoi cambiarlo, non toglierlo")
             today = datetime.date.today().isoformat()
             rating_record = None
             if has_rating:
@@ -100,7 +114,7 @@ class ReviewSession:
             self._save_title(key)
             self._apply(key, target)
             self._history.append((key, current))
-            if has_rating and rating >= SIMILAR_MIN_RATING:
+            if key.startswith("tv:") and has_rating and rating >= SIMILAR_MIN_RATING:
                 try:
                     self._candidates.add_similar(key, rating)
                     self._candidates.save()
@@ -114,7 +128,7 @@ class ReviewSession:
             key, previous = self._history[-1]
             self._apply(key, previous)
             self._history.pop()
-            return self._describe(self._candidates.items[key])
+            return self._describe(self._item(key))
 
     def _describe(self, item: dict) -> dict:
         key = item["key"]
@@ -131,6 +145,18 @@ class ReviewSession:
             for review in self._data["reviews"].values():
                 counts[review["status"]] += 1
             return {"items": [self._describe(i) for i in ranked[:limit]], "remaining": len(ranked), "counts": counts}
+
+    def recommendations(self) -> dict:
+        """Le raccomandazioni calcolate, senza i titoli registrati nel frattempo."""
+        with self._lock:
+            reviews, ratings, watchlist = self._data["reviews"], self._data["ratings"], self._data["watchlist"]
+            items = [
+                {**item, "in_watchlist": key in watchlist}
+                for key, item in self._recommended.items()
+                if key not in ratings and (key not in reviews or reviews[key]["status"] in STILL_RECOMMENDED)
+            ]
+            header = {name: self._recommendations.get(name) for name in ("generated", "services")}
+            return {**header, "items": items, "watchlist_total": len(watchlist.keys() - ratings.keys())}
 
     def search(self, query: str) -> dict:
         page = self._client.get("/search/tv", query=query, language="it-IT")
@@ -185,19 +211,21 @@ def make_handler(session: ReviewSession, port: int, access_key: str | None = Non
         def do_GET(self) -> None:
             url = urllib.parse.urlsplit(self.path)
             key = urllib.parse.parse_qs(url.query).get("key", [""])[0]
-            if access_key and url.path == "/" and secrets.compare_digest(key.encode(), access_key.encode()):
+            if access_key and url.path in PAGES and secrets.compare_digest(key.encode(), access_key.encode()):
                 self.send_response(303)
                 self.send_header("Set-Cookie", f"{KEY_COOKIE}={access_key}; Max-Age=31536000; HttpOnly; SameSite=Lax; Path=/")
-                self.send_header("Location", "/")
+                self.send_header("Location", url.path)
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
             if not self._is_allowed():
                 return
-            if url.path == "/":
-                self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+            if url.path in PAGES:
+                self._send(200, (WEB_DIR / PAGES[url.path]).read_bytes(), "text/html; charset=utf-8")
             elif url.path == "/api/queue":
                 self._json(session.queue)
+            elif url.path == "/api/recommendations":
+                self._json(session.recommendations)
             elif url.path == "/api/search":
                 self._json(lambda: session.search(urllib.parse.parse_qs(url.query)["q"][0]))
             else:
@@ -230,7 +258,7 @@ def make_handler(session: ReviewSession, port: int, access_key: str | None = Non
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Pagina locale per registrare le serie viste")
+    parser = argparse.ArgumentParser(description="Webapp locale: raccomandazioni e serie viste")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--lan", action="store_true", help="apre la pagina anche alla rete locale")
     args = parser.parse_args()

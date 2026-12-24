@@ -19,6 +19,7 @@
   button:hover:not(:disabled) { border-color: var(--accent); }
   button:disabled { opacity: .45; cursor: default; }
   :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  a { color: var(--accent); }
   .muted { color: var(--muted); } .small { font-size: .875rem; }
   #error { color: var(--error); min-height: 1.5em; margin: 8px 0; }
   #card { display: grid; grid-template-columns: 240px 1fr; gap: 28px; }
@@ -27,7 +28,7 @@
   .ratings { display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; margin: 6px 0 18px; }
   .ratings button { padding: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
   .ratings button.current { background: var(--accent); color: var(--bg); }
-  .answers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .answers { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
   .partial { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-bottom: 10px; cursor: pointer; width: fit-content; }
   .partial input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
   kbd { font: .75rem ui-monospace, monospace; color: var(--muted); margin-left: 6px; }
@@ -42,6 +43,7 @@
 <main>
   <header>
     <h1>L'hai vista?</h1>
+    <a href="/">Consigliati</a>
     <input id="search" type="search" placeholder="Cerca una serie" aria-label="Cerca una serie">
   </header>
   <p id="error" role="alert"></p>
@@ -60,6 +62,7 @@
       <div class="answers">
         <button data-status="unseen">Non vista<kbd>N</kbd></button>
         <button data-status="seen"><span id="no-rating-label"></span><kbd>V</kbd></button>
+        <button data-status="watching">In corso<kbd>C</kbd></button>
         <button data-status="watchlist">Da vedere<kbd>W</kbd></button>
       </div>
     </div>
@@ -72,7 +75,7 @@
 </main>
 <script>
 const $ = id => document.getElementById(id);
-const LABELS = { rated: "votata", seen: "vista", abandoned: "abbandonata", unseen: "non vista", watchlist: "da vedere" };
+const LABELS = { rated: "votata", seen: "vista", abandoned: "abbandonata", watching: "in corso", dismissed: "non interessa", unseen: "non vista", watchlist: "da vedere" };
 const languages = new Intl.DisplayNames("it", { type: "language" });
 let queue = [], current = null, counts = {}, remaining = 0, undoable = 0, busy = Promise.resolve(), waiting = 0;
 const answered = new Set();
@@ -113,7 +116,7 @@ function render() {
   $("title").textContent = current.title;
   let language = current.original_language;
   try { language = languages.of(language); } catch {}
-  const details = [current.year, language];
+  const details = [current.year, language, (current.genres || []).join(", ")];
   if (current.original_title !== current.title) details.unshift(current.original_title);
   if (current.status) details.push(`già registrata: ${LABELS[current.status]}${current.rating ? " " + current.rating : ""}`);
   $("meta").textContent = details.filter(Boolean).join(" · ");
@@ -183,7 +186,7 @@ $("partial").onchange = renderPartial;
 document.addEventListener("keydown", event => {
   if (event.target === $("search") || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
   const key = event.key.toLowerCase();
-  const status = { n: "unseen", v: "seen", w: "watchlist" }[key];
+  const status = { n: "unseen", v: "seen", c: "watching", w: "watchlist" }[key];
   if (/^[0-9]$/.test(key)) answer("rated", +key || 10);
   else if (key === "a" && current) { $("partial").checked = !$("partial").checked; renderPartial(); }
   else if (status) answer(status);
