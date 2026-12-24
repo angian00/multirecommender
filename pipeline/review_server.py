@@ -1,17 +1,20 @@
 """Pagina locale per registrare in fretta le serie già viste.
 
-Uso: python3 -m pipeline.review_server [--port 8765]
+Uso: python3 -m pipeline.review_server [--port 8765] [--lan]
 
 Voti e watchlist vengono scritti subito su TMDB; tutte le risposte sono salvate
-in data/reviews.json. Ascolta solo su questo computer.
+in data/reviews.json. Ascolta solo su questo computer; con --lan anche sulla rete
+locale, e in quel caso si entra solo dal link con il codice di accesso.
 """
 
 import argparse
 import datetime
 import json
+import secrets
 import threading
 import urllib.error
 import urllib.parse
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -20,6 +23,8 @@ from pipeline.series_candidates import SIMILAR_MIN_RATING, Candidates
 from pipeline.tmdb import TmdbClient, read_setting
 
 PAGE = Path(__file__).with_name("review.html")
+KEY_FILE = store.DATA_DIR / "cache" / "lan_key"
+KEY_COOKIE = "review_key"
 STATUSES = ("rated", "seen", "abandoned", "unseen", "watchlist")
 
 
@@ -133,7 +138,16 @@ class ReviewSession:
             return {"items": [self._describe(item) for item in self._candidates.remember(page["results"][:12])]}
 
 
-def make_handler(session: ReviewSession, port: int) -> type[BaseHTTPRequestHandler]:
+def load_access_key() -> str:
+    """Il codice resta lo stesso tra un avvio e l'altro, così il link si può salvare."""
+    if not KEY_FILE.exists():
+        KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
+        KEY_FILE.touch(mode=0o600)
+        KEY_FILE.write_text(secrets.token_urlsafe(12), encoding="utf-8")
+    return KEY_FILE.read_text(encoding="utf-8").strip()
+
+
+def make_handler(session: ReviewSession, port: int, access_key: str | None = None) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         def _send(self, status: int, body: bytes, content_type: str) -> None:
             self.send_response(status)
@@ -155,17 +169,31 @@ def make_handler(session: ReviewSession, port: int) -> type[BaseHTTPRequestHandl
                 status, payload = 502, {"error": "TMDB non risponde: controlla la connessione"}
             self._send(status, json.dumps(payload, ensure_ascii=False).encode(), "application/json; charset=utf-8")
 
-        def _is_local(self) -> bool:
-            """Blocca le richieste che altri siti provano a far partire dal browser."""
+        def _is_allowed(self) -> bool:
+            """Sulla rete serve il codice; in locale blocca le richieste mandate da altri siti."""
+            if access_key:
+                cookie = SimpleCookie(self.headers.get("Cookie", "")).get(KEY_COOKIE)
+                if cookie and secrets.compare_digest(cookie.value.encode(), access_key.encode()):
+                    return True
+                self._send(403, "Apri il link completo, con il codice di accesso".encode(), "text/plain; charset=utf-8")
+                return False
             if self.headers.get("Host") in (f"localhost:{port}", f"127.0.0.1:{port}"):
                 return True
             self._send(403, b"Host non consentito", "text/plain; charset=utf-8")
             return False
 
         def do_GET(self) -> None:
-            if not self._is_local():
-                return
             url = urllib.parse.urlsplit(self.path)
+            key = urllib.parse.parse_qs(url.query).get("key", [""])[0]
+            if access_key and url.path == "/" and secrets.compare_digest(key.encode(), access_key.encode()):
+                self.send_response(303)
+                self.send_header("Set-Cookie", f"{KEY_COOKIE}={access_key}; Max-Age=31536000; HttpOnly; SameSite=Lax; Path=/")
+                self.send_header("Location", "/")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            if not self._is_allowed():
+                return
             if url.path == "/":
                 self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
             elif url.path == "/api/queue":
@@ -176,7 +204,7 @@ def make_handler(session: ReviewSession, port: int) -> type[BaseHTTPRequestHandl
                 self._send(404, b"Non trovato", "text/plain; charset=utf-8")
 
         def do_POST(self) -> None:
-            if not self._is_local():
+            if not self._is_allowed():
                 return
             # Un altro sito non può inviare JSON senza un permesso CORS, che qui non viene mai dato.
             if self.headers.get("Content-Type") != "application/json":
@@ -204,6 +232,7 @@ def make_handler(session: ReviewSession, port: int) -> type[BaseHTTPRequestHandl
 def main() -> None:
     parser = argparse.ArgumentParser(description="Pagina locale per registrare le serie viste")
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--lan", action="store_true", help="apre la pagina anche alla rete locale")
     args = parser.parse_args()
     session_id = read_setting("TMDB_SESSION_ID")
     if not session_id:
@@ -213,8 +242,13 @@ def main() -> None:
     print("Preparo la lista delle serie...", flush=True)
     candidates.load(store.load("ratings"))
     session = ReviewSession(client, client.account()["id"], candidates)
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(session, args.port))
-    print(f"Pagina pronta: http://localhost:{args.port}  (Ctrl+C per uscire)", flush=True)
+    access_key = load_access_key() if args.lan else None
+    address = "0.0.0.0" if args.lan else "127.0.0.1"
+    server = ThreadingHTTPServer((address, args.port), make_handler(session, args.port, access_key))
+    suffix = f"/?key={access_key}" if access_key else ""
+    print(f"Pagina pronta: http://localhost:{args.port}{suffix}  (Ctrl+C per uscire)", flush=True)
+    if args.lan:
+        print("Dagli altri dispositivi usa lo stesso link con l'IP del PC al posto di localhost", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

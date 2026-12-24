@@ -1,11 +1,14 @@
+import http.client
 import tempfile
+import threading
 import unittest
 import urllib.error
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from pipeline import store, sync_review_lists
-from pipeline.review_server import ReviewError, ReviewSession
+from pipeline.review_server import ReviewError, ReviewSession, make_handler
 from pipeline.series_candidates import Candidates
 
 
@@ -102,6 +105,44 @@ class SessionTest(ReviewTestCase):
         for n in range(200, 210):
             self.session.answer(f"tv:{n}", "unseen", None)
         self.assertGreater(self.queued().index("tv:4"), self.queued().index("tv:5"))
+
+
+class AccessTest(ReviewTestCase):
+    def serve(self, access_key=None):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), None)
+        port = server.server_address[1]
+        server.RequestHandlerClass = make_handler(self.session, port, access_key)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+
+        def request(method, path, body=None, **headers):
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            connection.request(method, path, body, {k.replace("_", "-"): v for k, v in headers.items()})
+            response = connection.getresponse()
+            response.read()
+            connection.close()
+            return response
+
+        return request
+
+    def test_lan_requires_the_key(self):
+        request = self.serve("segreto")
+        json_type = {"Content_Type": "application/json"}
+        self.assertEqual(request("GET", "/api/queue").status, 403)
+        self.assertEqual(request("GET", "/?key=sbagliato").status, 403)
+        self.assertEqual(request("POST", "/api/undo", "{}", **json_type).status, 403)
+        self.assertEqual(request("GET", "/api/queue", Cookie="review_key=no").status, 403)
+        entry = request("GET", "/?key=segreto")
+        self.assertEqual((entry.status, entry.headers["Location"]), (303, "/"))
+        cookie = entry.headers["Set-Cookie"].split(";")[0]
+        self.assertEqual(request("GET", "/api/queue", Cookie=cookie, Host="192.168.1.2").status, 200)
+
+    def test_local_mode_rejects_foreign_hosts_and_forms(self):
+        request = self.serve()
+        self.assertEqual(request("GET", "/api/queue").status, 200)
+        self.assertEqual(request("GET", "/api/queue", Host="evil.example").status, 403)
+        self.assertEqual(request("POST", "/api/undo", "x=1").status, 415)
 
 
 class ListTest(ReviewTestCase):
