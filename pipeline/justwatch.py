@@ -11,7 +11,10 @@ API_URL = "https://apis.justwatch.com/graphql"
 PAGE_SIZE = 100
 MAX_RESULTS = 1800  # oltre circa 1900 risultati l'API restituisce pagine vuote
 FIRST_YEAR = 1900
-MAX_ATTEMPTS = 4
+MAX_ATTEMPTS = 6
+REQUEST_PAUSE_SECONDS = 1  # JustWatch limita le richieste ravvicinate
+RATE_LIMIT_WAIT_SECONDS = 30
+MAX_WAIT_SECONDS = 300
 MEDIA_TYPES = {"MOVIE": "movie", "SHOW": "tv"}
 
 PACKAGES_QUERY = "query($country: Country!) { packages(country: $country, platform: WEB) { packageId shortName } }"
@@ -53,6 +56,8 @@ def query(text: str, variables: dict) -> dict:
         {"Content-Type": "application/json", "User-Agent": "Mozilla/5.0"},
     )
     for attempt in range(1, MAX_ATTEMPTS + 1):
+        wait = 2**attempt
+        time.sleep(REQUEST_PAUSE_SECONDS)
         try:
             with urllib.request.urlopen(request, timeout=40) as response:
                 payload = json.load(response)
@@ -62,10 +67,14 @@ def query(text: str, variables: dict) -> dict:
         except urllib.error.HTTPError as error:
             if (error.code != 429 and error.code < 500) or attempt == MAX_ATTEMPTS:
                 raise
+            if error.code == 429:
+                asked = error.headers.get("Retry-After", "")
+                wait = min(int(asked) if asked.isdigit() else RATE_LIMIT_WAIT_SECONDS * attempt, MAX_WAIT_SECONDS)
+                print(f"  troppe richieste a JustWatch: attendo {wait} s", flush=True)
         except (urllib.error.URLError, TimeoutError):
             if attempt == MAX_ATTEMPTS:
                 raise
-        time.sleep(2**attempt)
+        time.sleep(wait)
     raise AssertionError("irraggiungibile")
 
 
