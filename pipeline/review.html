@@ -27,13 +27,15 @@
   .ratings { display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; margin: 6px 0 18px; }
   .ratings button { padding: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
   .ratings button.current { background: var(--accent); color: var(--bg); }
-  .answers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .answers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .partial { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-bottom: 10px; cursor: pointer; width: fit-content; }
+  .partial input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
   kbd { font: .75rem ui-monospace, monospace; color: var(--muted); margin-left: 6px; }
   footer { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
   #results { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 14px; margin-bottom: 24px; }
   #results button { padding: 6px; text-align: left; display: flex; flex-direction: column; gap: 6px; }
   [hidden] { display: none !important; }
-  @media (max-width: 620px) { #card { grid-template-columns: 1fr; gap: 16px; } .poster.main { width: 150px; } .ratings { grid-template-columns: repeat(5, 1fr); } kbd { display: none; } }
+  @media (max-width: 620px) { #card { grid-template-columns: 1fr; gap: 16px; } .poster.main { width: 150px; } .ratings { grid-template-columns: repeat(5, 1fr); } .answers { grid-template-columns: 1fr; } kbd { display: none; } }
 </style>
 </head>
 <body>
@@ -52,12 +54,12 @@
       <p id="meta" class="muted"></p>
       <p id="overview"></p>
       <p id="similar" class="muted small"></p>
-      <div>Vista, voto:</div>
+      <label class="partial"><input type="checkbox" id="partial"><span>Non l'ho finita (abbandonata)<kbd>A</kbd></span></label>
+      <div id="rating-label"></div>
       <div class="ratings" id="ratings"></div>
       <div class="answers">
         <button data-status="unseen">Non vista<kbd>N</kbd></button>
-        <button data-status="seen">Vista, senza voto<kbd>V</kbd></button>
-        <button data-status="abandoned">Abbandonata<kbd>A</kbd></button>
+        <button data-status="seen"><span id="no-rating-label"></span><kbd>V</kbd></button>
         <button data-status="watchlist">Da vedere<kbd>W</kbd></button>
       </div>
     </div>
@@ -66,7 +68,7 @@
     <span id="progress" class="muted small" aria-live="polite"></span>
     <button id="undo" disabled>Annulla l'ultima<kbd>Z</kbd></button>
   </footer>
-  <p class="muted small">Tastiera: 1–9 per il voto, 0 per il 10.</p>
+  <p class="muted small">Tastiera: 1–9 per il voto, 0 per il 10. Per una serie non finita premi prima A, poi il voto.</p>
 </main>
 <script>
 const $ = id => document.getElementById(id);
@@ -91,6 +93,13 @@ function setPoster(image, item) {
   image.alt = item.poster ? `Locandina di ${item.title}` : "";
 }
 
+function renderPartial() {
+  const partial = $("partial").checked;
+  $("rating-label").textContent = partial ? "Abbandonata, voto:" : "Vista, voto:";
+  $("no-rating-label").textContent = partial ? "Abbandonata, senza voto" : "Vista, senza voto";
+}
+
+let shown = null;
 function render() {
   $("card").hidden = !current;
   $("message").hidden = !!current;
@@ -98,6 +107,8 @@ function render() {
   $("progress").textContent = `Viste ${(counts.rated || 0) + (counts.seen || 0)} · abbandonate ${counts.abandoned || 0} · ` +
     `da vedere ${counts.watchlist || 0} · non viste ${counts.unseen || 0} · ancora ${remaining} proposte`;
   if (!current) { $("message").textContent = "Nessun'altra serie da proporre. Puoi cercarne una per nome."; return; }
+  // Una nuova serie riparte dal suo stato; un semplice aggiornamento non tocca la scelta in corso.
+  if (shown !== current) { shown = current; $("partial").checked = current.status === "abandoned"; renderPartial(); }
   setPoster($("poster"), current);
   $("title").textContent = current.title;
   let language = current.original_language;
@@ -130,6 +141,7 @@ function enqueue(task) {
 function answer(status, rating) {
   if (!current) return;
   const item = current;
+  if ($("partial").checked && (status === "rated" || status === "seen")) status = "abandoned";
   $("error").textContent = "";
   answered.add(item.key);
   current = queue.shift() || null;
@@ -166,12 +178,14 @@ for (let value = 1; value <= 10; value++) {
 }
 for (const button of document.querySelectorAll("[data-status]")) button.onclick = () => answer(button.dataset.status);
 $("undo").onclick = undo;
+$("partial").onchange = renderPartial;
 
 document.addEventListener("keydown", event => {
   if (event.target === $("search") || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
   const key = event.key.toLowerCase();
-  const status = { n: "unseen", v: "seen", a: "abandoned", w: "watchlist" }[key];
+  const status = { n: "unseen", v: "seen", w: "watchlist" }[key];
   if (/^[0-9]$/.test(key)) answer("rated", +key || 10);
+  else if (key === "a" && current) { $("partial").checked = !$("partial").checked; renderPartial(); }
   else if (status) answer(status);
   else if (key === "z") undo();
 });

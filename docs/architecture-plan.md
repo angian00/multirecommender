@@ -87,7 +87,7 @@ Lo storico IMDb contiene solo 55 serie: molte di quelle viste non sono mai state
 2. **Revisione rapida**: una pagina locale con le locandine e una risposta con un clic per ogni serie:
     - *vista*, con voto da 1 a 10;
     - *vista, senza voto*;
-    - *iniziata e abbandonata* (segnale negativo);
+    - *abbandonata* (non vista per intero), con o senza voto;
     - *non vista*;
     - *da vedere* (va in watchlist).
     C'è anche una ricerca per aggiungere le serie che la lista non propone. A ogni voto alto la lista si aggiorna con serie simili.

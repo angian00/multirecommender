@@ -68,6 +68,20 @@ class SessionTest(ReviewTestCase):
         self.assertEqual(store.load("watchlist"), {})
         self.client.rate.assert_not_called()
 
+    def test_abandoned_series_can_be_rated(self):
+        self.session.answer("tv:2", "abandoned", 6)
+        self.client.rate.assert_called_once_with("tv:2", 6)
+        self.assertEqual(store.load("reviews")["tv:2"]["status"], "abandoned")
+        self.assertEqual(store.load("ratings")["tv:2"]["rating"], 6)
+        self.session.answer("tv:2", "abandoned", None)
+        self.client.delete_rating.assert_called_once_with("tv:2")
+
+    def test_old_rated_series_marked_abandoned_keeps_rating_and_date(self):
+        self.session.answer("tv:1", "abandoned", 8)
+        self.client.rate.assert_not_called()
+        self.assertEqual(store.load("ratings")["tv:1"]["date"], "2013-01-01")
+        self.assertEqual(store.load("reviews")["tv:1"]["status"], "abandoned")
+
     def test_nothing_is_saved_when_tmdb_fails(self):
         self.client.rate.side_effect = urllib.error.URLError("offline")
         with self.assertRaises(urllib.error.URLError):
@@ -76,7 +90,7 @@ class SessionTest(ReviewTestCase):
         self.assertNotIn("tv:2", store.load("ratings"))
 
     def test_invalid_input(self):
-        for arguments in (("tv:2", "rated", 11), ("tv:2", "rated", None), ("tv:2", "altro", None), ("tv:404", "seen", None)):
+        for arguments in (("tv:2", "rated", 11), ("tv:2", "rated", None), ("tv:2", "altro", None), ("tv:2", "unseen", 7), ("tv:2", "abandoned", 0), ("tv:404", "seen", None)):
             with self.assertRaises(ReviewError):
                 self.session.answer(*arguments)
 

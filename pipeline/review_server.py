@@ -68,22 +68,34 @@ class ReviewSession:
     def answer(self, key: str, status: str, rating: int | None) -> None:
         if key not in self._candidates.items or status not in STATUSES:
             raise ReviewError("Serie o risposta sconosciuta")
-        if status == "rated" and (type(rating) is not int or not 1 <= rating <= 10):
+        # Una serie abbandonata può avere un voto; per gli altri stati il voto non ha senso.
+        if status == "rated" or (status == "abandoned" and rating is not None):
+            has_rating = True
+        elif rating is None:
+            has_rating = False
+        else:
+            raise ReviewError("Questa risposta non prevede un voto")
+        if has_rating and (type(rating) is not int or not 1 <= rating <= 10):
             raise ReviewError("Il voto deve essere un numero intero da 1 a 10")
         with self._lock:
             current = self._state(key)
-            if current["ratings"] and not current["reviews"] and status != "rated":
+            if current["ratings"] and not current["reviews"] and not has_rating:
                 raise ReviewError("Questa serie ha già un voto: puoi cambiarlo, non toglierlo")
             today = datetime.date.today().isoformat()
+            rating_record = None
+            if has_rating:
+                rating_record = {"rating": rating, "date": today, "source": "tmdb"}
+                if current["ratings"] and current["ratings"]["rating"] == rating:
+                    rating_record = current["ratings"]  # stesso voto: conserva la data originale
             target = {
                 "reviews": {"status": status, "date": today},
-                "ratings": {"rating": rating, "date": today, "source": "tmdb"} if status == "rated" else None,
+                "ratings": rating_record,
                 "watchlist": (current["watchlist"] or {"date": today, "source": "tmdb"}) if status == "watchlist" else None,
             }
             self._save_title(key)
             self._apply(key, target)
             self._history.append((key, current))
-            if status == "rated" and rating >= SIMILAR_MIN_RATING:
+            if has_rating and rating >= SIMILAR_MIN_RATING:
                 try:
                     self._candidates.add_similar(key, rating)
                     self._candidates.save()
