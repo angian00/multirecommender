@@ -97,27 +97,20 @@ La pagina gira solo sul PC, perché usa la sessione TMDB. Si può interrompere e
 
 ## Raccomandazioni
 
-1. **Candidati**:
-    - i titoli consigliati e simili, secondo TMDB, a quelli che ho votato almeno 8;
-    - la mia watchlist;
-    - i titoli più apprezzati disponibili sui miei servizi.
-2. **Esclusioni**: i titoli già visti, votati, abbandonati o in corso di visione.
-3. **Filtri**: disponibilità sui miei servizi (offerte in abbonamento o gratuite) e lingua.
-4. **Punteggio**: affinità con i miei voti (generi, registi, attori in comune con i titoli votati alti), voto medio TMDB, appartenenza alla watchlist.
-5. **Motivazione**: una riga per titolo ("perché hai votato 9 *X* e *Y*"). In seguito si potrà generare con un LLM.
+Il criterio (candidati, filtri, modello dei gusti, ordine, spiegazioni) e la sua verifica sono descritti in [recommendation-criteria.md](recommendation-criteria.md).
 
 ## Webapp
 
-Sito statico in HTML e JavaScript senza build complesse. Viste previste:
+Pagine HTML e JavaScript senza build, in `web/`, servite in locale da `pipeline/app_server.py`:
 
-- **Consigliati**: elenco filtrabile per tipo (film o serie), servizio, livello di confidenza della lingua.
-- **Watchlist disponibile**: i titoli della watchlist che oggi si possono vedere.
-- **Storico**: visioni e voti.
+- **Cosa guardo stasera** (`/`): consigliati e watchlist disponibile, con filtri per tipo, servizio, genere e certezza della lingua. Da ogni scheda si apre il titolo sul servizio e si registra una risposta.
+- **L'hai vista?** (`/serie`): recupero delle serie già viste.
 
-Requisiti comuni a tutte le interfacce, compresa una prossima versione della pagina di recupero:
+Stati previsti: finita, in corso o abbandonata (con o senza voto), da vedere, non mi interessa. TMDB conserva voti e watchlist; vista senza voto, abbandonata e in corso vanno in tre liste private.
 
-- mostrare il **genere** di ogni titolo (TMDB lo fornisce già) e permettere di filtrare per genere;
-- prevedere per le serie lo stato **"in corso di visione"**, distinto da vista e abbandonata, con o senza voto. TMDB non ha questo stato: serve una terza lista privata, come per "vista senza voto" e "abbandonata".
+Per la rete locale: `python3 -m pipeline.app_server --lan --port 4173`, con accesso tramite codice nel link.
+
+Da fare: la pagina con lo storico e la versione pubblica in sola lettura su GitHub Pages. I consigli citano i miei voti: prima di pubblicarli va deciso se mostrarli.
 
 ## Risultati dello spike su JustWatch (24/12/2026)
 
@@ -155,10 +148,11 @@ Si usano solo le offerte di tipo `FLATRATE`, `FREE` e `ADS` di questi servizi; `
 1. **Spike tecnico** (fatto, vedi sopra): verificare con dati reali che JustWatch fornisca davvero offerte, prezzi e lingue per l'Italia sui miei servizi, e individuare gli ID dei servizi.
 2. **Import IMDb** (fatto: 2.491 titoli da due account, tutti collegati): dai CSV ai dati locali, con collegamento a TMDB e report dei titoli non trovati.
 3. **Migrazione su TMDB** (fatta: 2.397 voti e 94 titoli in watchlist): caricare voti e watchlist sull'account TMDB (con prova a vuoto prima).
-4. **Recupero delle serie viste**: pagina locale di revisione rapida (vedi sopra).
-5. **Pipeline notturna**: sincronizzazione da TMDB e JustWatch, filtri, raccomandazioni, controllo anti-cancellazione, commit.
-6. **Webapp** su GitHub Pages.
-7. **Import degli export GDPR**, man mano che arrivano.
+4. **Recupero delle serie viste** (pagina pronta, 364 risposte): pagina locale di revisione rapida (vedi sopra).
+5. **Raccomandazioni e interfaccia locale** (fatto): `python3 -m pipeline.recommend` aggiorna i consigli.
+6. **Pipeline notturna**: sincronizzazione da TMDB e JustWatch, filtri, raccomandazioni, controllo anti-cancellazione, commit.
+7. **Webapp** su GitHub Pages.
+8. **Import degli export GDPR**, man mano che arrivano.
 
 ## Cosa serve per partire
 
