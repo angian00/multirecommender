@@ -13,7 +13,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from pipeline import details as title_details
-from pipeline import backup, justwatch, store
+from pipeline import data_sync, justwatch, store
 from pipeline.taste import SHRINKAGE, TasteModel
 from pipeline.tmdb import TmdbClient, read_setting
 
@@ -136,6 +136,8 @@ def main() -> None:
     if args.offline:
         catalog = json.loads(CATALOG_FILE.read_text(encoding="utf-8"))
     else:
+        if data_sync.is_configured():
+            data_sync.run()
         sync_from_tmdb(client)
         print("Cataloghi dei servizi:")
         catalog = justwatch.fetch_catalog(config)
@@ -205,12 +207,13 @@ def main() -> None:
     if not items:
         raise SystemExit("Nessuna raccomandazione: tengo quelle precedenti")
     kept = pick(items, watchlist)
-    generated = datetime.datetime.now().astimezone().isoformat(timespec="minutes")
+    generated = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="minutes")
     store.save("recommendations", {"generated": generated, "services": [s["name"] for s in config["services"]], "items": kept})
     print(f"Scartati (lingua non adatta o non inclusi nel mio abbonamento): {discarded}")
     print(f"Raccomandazioni salvate: {len(kept)} su {len(items)} titoli validi")
-    if not args.offline and backup.is_configured():
-        backup.run()
+    if not args.offline and data_sync.is_configured():
+        data_sync.run()
+        data_sync.publish_recommendations()
 
 
 if __name__ == "__main__":

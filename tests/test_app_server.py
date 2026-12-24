@@ -7,7 +7,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from pipeline import store, sync_review_lists
+from pipeline import data_sync, store, sync_review_lists
 from pipeline.app_server import ReviewError, ReviewSession, make_handler
 from pipeline.series_candidates import Candidates
 
@@ -24,7 +24,7 @@ class ReviewTestCase(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         path = Path(folder.name)
-        for target in (patch.object(store, "DATA_DIR", path), patch("pipeline.series_candidates.CACHE_FILE", path / "cache.json")):
+        for target in (patch.object(store, "DATA_DIR", path), patch("pipeline.series_candidates.CACHE_FILE", path / "cache.json"), patch.object(data_sync, "REPOSITORY", path / "assente")):
             target.start()
             self.addCleanup(target.stop)
         store.save("ratings", {"tv:1": {"rating": 8, "date": "2013-01-01", "source": "imdb"}})

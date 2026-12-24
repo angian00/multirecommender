@@ -11,6 +11,7 @@ import argparse
 import datetime
 import json
 import secrets
+import sys
 import threading
 import urllib.error
 import urllib.parse
@@ -18,7 +19,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from pipeline import store
+from pipeline import data_sync, store
 from pipeline.series_candidates import SIMILAR_MIN_RATING, Candidates
 from pipeline.tmdb import TmdbClient, read_setting
 
@@ -27,6 +28,7 @@ PAGES = {"/": "index.html", "/serie": "series.html"}
 KEY_FILE = store.DATA_DIR / "cache" / "lan_key"
 KEY_COOKIE = "review_key"
 # "watching" = in corso di visione, "dismissed" = non mi interessa: non riproporre.
+SYNC_DELAY_SECONDS = 30  # dopo l'ultima risposta, per non sincronizzare a ogni clic
 STATUSES = ("rated", "seen", "abandoned", "watching", "unseen", "watchlist", "dismissed")
 RATEABLE = ("rated", "abandoned", "watching")
 STILL_RECOMMENDED = ("unseen", "watchlist")
@@ -41,10 +43,32 @@ class ReviewSession:
         self._client, self._account_id, self._candidates = client, account_id, candidates
         self._lock = threading.Lock()
         self._history: list[tuple[str, dict]] = []
+        self._sync_timer: threading.Timer | None = None
+        self._load()
+
+    def _load(self) -> None:
         self._data = {name: store.load(name) for name in ("reviews", "ratings", "watchlist")}
         self._titles = store.load("titles")
         self._recommendations = store.load("recommendations")
         self._recommended = {item["key"]: item for item in self._recommendations.get("items", [])}
+
+    def sync(self) -> None:
+        """Unisce i dati con il repository privato; se la rete manca si riprova alla prossima risposta."""
+        with self._lock:
+            try:
+                data_sync.run()
+            except data_sync.SyncError as error:
+                print(f"Sincronizzazione rimandata: {error}", file=sys.stderr, flush=True)
+            self._load()
+
+    def _schedule_sync(self) -> None:
+        if not data_sync.is_configured():
+            return
+        if self._sync_timer:
+            self._sync_timer.cancel()
+        self._sync_timer = threading.Timer(SYNC_DELAY_SECONDS, self.sync)
+        self._sync_timer.daemon = True
+        self._sync_timer.start()
 
     def _item(self, key: str) -> dict | None:
         return self._candidates.items.get(key) or self._recommended.get(key)
@@ -71,6 +95,7 @@ class ReviewSession:
             else:
                 self._data[name][key] = record
             store.save(name, self._data[name], allow_shrink=record is None)
+        self._schedule_sync()
 
     def _save_title(self, key: str) -> None:
         if key not in self._titles:
@@ -270,6 +295,8 @@ def main() -> None:
     print("Preparo la lista delle serie...", flush=True)
     candidates.load(store.load("ratings"))
     session = ReviewSession(client, client.account()["id"], candidates)
+    if data_sync.is_configured():
+        session.sync()
     access_key = load_access_key() if args.lan else None
     address = "0.0.0.0" if args.lan else "127.0.0.1"
     server = ThreadingHTTPServer((address, args.port), make_handler(session, args.port, access_key))
@@ -280,6 +307,8 @@ def main() -> None:
     try:
         server.serve_forever()
     except KeyboardInterrupt:
+        if data_sync.is_configured():
+            session.sync()
         print("\nRisposte salvate")
 
 

@@ -31,7 +31,9 @@ Il repository è pubblico: GitHub Pages e GitHub Actions sono gratuiti. Restano 
 ## Protezione dei dati
 
 - Voti e watchlist esistono in due copie: sull'account TMDB e nei file JSON locali. TMDB non conserva le date dei voti IMDb, che restano solo in locale e nei CSV.
-- Il backup versionato dei dati personali è nel repository **privato** `angian00/multirecommender-data`, clonato accanto a questo. `python3 -m pipeline.backup` copia i JSON, fa commit e push; parte da solo a ogni ricalcolo dei consigli. Gli export CSV originali non ci sono: vanno conservati a parte. Per ripristinare si copiano i file da un commit del backup in `data/`.
+- I dati personali stanno nel repository **privato** `angian00/multirecommender-data`, clonato accanto a questo: è il punto comune tra PC e GitHub Actions e anche il backup. `python3 -m pipeline.data_sync` unisce le modifiche record per record (se un record è cambiato in due posti vince chi sincronizza) e crea un commit. La webapp locale lo fa all'avvio e 30 secondi dopo l'ultima risposta.
+- La sincronizzazione si ferma se da una raccolta mancano più di 20 record. Per ripristinare si copiano i file da un commit precedente in `data/`.
+- Gli export CSV originali non sono nel repository: vanno conservati a parte.
 - I dati sono salvati come **JSON ordinato e formattato, un file per collezione**, così le differenze tra due versioni sono leggibili riga per riga.
 - Il salvataggio di una collezione viene **rifiutato se farebbe sparire dei record**, a meno che la riduzione non sia autorizzata esplicitamente. È la protezione contro le cancellazioni accidentali da sincronizzazione.
 - Branch principale da proteggere su GitHub: niente force push né cancellazione.
@@ -150,8 +152,8 @@ Si usano solo le offerte di tipo `FLATRATE`, `FREE` e `ADS` di questi servizi; `
 3. **Migrazione su TMDB** (fatta: 2.397 voti e 94 titoli in watchlist): caricare voti e watchlist sull'account TMDB (con prova a vuoto prima).
 4. **Recupero delle serie viste** (pagina pronta, 364 risposte): pagina locale di revisione rapida (vedi sopra).
 5. **Raccomandazioni e interfaccia locale** (fatto): `python3 -m pipeline.recommend` aggiorna i consigli.
-6. **Pipeline notturna**: sincronizzazione da TMDB e JustWatch, filtri, raccomandazioni, controllo anti-cancellazione, commit.
-7. **Webapp** su GitHub Pages.
+6. **Aggiornamento notturno** (fatto): il workflow `nightly.yml` di `multirecommender-data` legge i voti da TMDB, scarica i cataloghi, ricalcola i consigli e aggiorna le liste. I consigli vanno nel ramo `recommendations`, senza storia perché rigenerabili.
+7. **Webapp online**, utilizzabile a PC spento e protetta da un codice. Proposta: Cloudflare, perché GitHub Pages non può registrare le risposte.
 8. **Import degli export GDPR**, man mano che arrivano.
 
 ## Cosa serve per partire
