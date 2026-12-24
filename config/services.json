@@ -1,0 +1,13 @@
+{
+  "_note": "default_confidence vale quando JustWatch non dà le lingue: 'probable' = di norma c'è la versione originale sottotitolata, 'unverified' = spesso solo doppiato",
+  "country": "IT",
+  "subtitle_languages": ["it", "en"],
+  "services": [
+    {"id": 119, "name": "Prime Video", "default_confidence": "probable"},
+    {"id": 1899, "name": "HBO Max", "default_confidence": "probable"},
+    {"id": 337, "name": "Disney+", "default_confidence": "probable"},
+    {"id": 39, "name": "NOW", "default_confidence": "probable"},
+    {"id": 222, "name": "RaiPlay", "default_confidence": "unverified"},
+    {"id": 109, "name": "TIMVision", "default_confidence": "unverified"}
+  ]
+}
