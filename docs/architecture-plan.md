@@ -13,33 +13,28 @@ I libri (Goodreads, Kindle, MLOL) sono rimandati a una fase successiva. Apple Bo
 
 ## Architettura
 
-GitHub fa da database, da motore di calcolo e da hosting. Non c'è nessun server.
+GitHub fa da motore di calcolo e da hosting, TMDB conserva voti e watchlist. Non c'è nessun server da gestire.
 
 | Componente | Ruolo | Dove gira |
 | --- | --- | --- |
-| Repository GitHub (privato) | Contiene i dati (visioni, voti, cataloghi, raccomandazioni) come file JSON versionati | GitHub |
+| Repository GitHub (pubblico) | Contiene codice, documentazione e risultati della pipeline (disponibilità, raccomandazioni) | GitHub |
 | Pipeline (Python) | Sincronizza le fonti, applica i filtri e calcola le raccomandazioni | GitHub Actions, ogni notte; anche in locale |
-| Importatori locali | Leggono le fonti che richiedono un login o un export manuale (CSV di IMDb, export GDPR dei servizi) | PC locale, poi `git push` |
-| Webapp | Sito statico che legge i JSON e mostra raccomandazioni e storico | Hosting statico (vedi sotto) |
+| Importatori locali | Leggono le fonti che richiedono un login o un export manuale (CSV di IMDb, export GDPR dei servizi) e scrivono su TMDB | PC locale |
+| Webapp | Sito statico che legge i JSON e mostra raccomandazioni e storico | GitHub Pages |
 
 La webapp è in **sola lettura**. Le nuove visioni si registrano su TMDB e il job notturno le importa. Le scritture dirette dalla webapp, tramite un Cloudflare Worker, si aggiungeranno solo se servono.
 
 ### Hosting della webapp
 
-Con il piano gratuito di GitHub, Pages funziona solo per i repository pubblici. Poiché il repository è privato, le opzioni sono:
-
-- **Cloudflare Pages** (proposta): gratuito, pubblica anche da un repository privato. Il sito è pubblico, il codice e i dati grezzi no.
-- Rendere pubblico il repository e usare GitHub Pages.
-- GitHub Pro, a pagamento, che abilita Pages sui repository privati.
-
-Anche i minuti di GitHub Actions sono limitati per i repository privati (2.000 al mese nel piano gratuito): un job notturno di pochi minuti ci rientra ampiamente.
+Il repository è pubblico: GitHub Pages e GitHub Actions sono gratuiti. Restano fuori dal repository il token e la sessione TMDB (`.env` in locale, secret su Actions), gli export grezzi in `data/raw/` e i dati personali che ne derivano (`data/ratings.json`, `data/titles.json`, `data/watchlist.json`).
 
 ## Protezione dei dati
 
-- Ogni modifica ai dati è un commit: lo storico git è il backup. Uno stato passato si recupera con `git revert` o `git checkout <commit> -- data/`.
-- I dati sono salvati come **JSON ordinato e formattato, un file per collezione**, non come SQLite. Così le differenze tra un commit e l'altro sono leggibili riga per riga e una cancellazione anomala si vede subito.
-- La pipeline rifiuta il commit se il numero di visioni o di voti **diminuisce** rispetto alla versione precedente, a meno che la riduzione non sia autorizzata esplicitamente. È la protezione principale contro le cancellazioni accidentali da sincronizzazione.
-- Niente force push sul branch principale. La protezione automatica dei branch richiede un piano a pagamento per i repository privati, quindi è una regola di lavoro, non un blocco tecnico.
+- Voti e watchlist esistono in due copie: sull'account TMDB e nei file JSON locali. TMDB non conserva le date dei voti IMDb, che restano solo in locale e nei CSV.
+- **Da decidere**: dove tenere un backup versionato dei dati personali, visto che questo repository li esclude. Proposta: un repository privato separato, in cui ogni modifica è un commit recuperabile.
+- I dati sono salvati come **JSON ordinato e formattato, un file per collezione**, così le differenze tra due versioni sono leggibili riga per riga.
+- Il salvataggio di una collezione viene **rifiutato se farebbe sparire dei record**, a meno che la riduzione non sia autorizzata esplicitamente. È la protezione contro le cancellazioni accidentali da sincronizzazione.
+- Branch principale da proteggere su GitHub: niente force push né cancellazione.
 
 ## Fonti dei dati
 
@@ -50,11 +45,13 @@ Anche i minuti di GitHub Actions sono limitati per i repository privati (2.000 a
 | JustWatch | Disponibilità in Italia per servizio (solo offerte in abbonamento o gratuite), lingue audio e sottotitoli quando presenti | API GraphQL non ufficiale | Ogni notte |
 | Export GDPR dei servizi | Storico delle visioni di Prime Video, HBO Max, NOW, Disney+ | Import locale degli archivi ricevuti (vedi `docs/streaming-data-requests.md`) | Una tantum |
 
-I voti di IMDb sono la base storica. Dopo la migrazione su TMDB le nuove visioni si registrano lì. Le date dei voti di IMDb restano nei dati del repository, anche se TMDB non le conserva.
+I voti di IMDb sono la base storica. Dopo la migrazione su TMDB le nuove visioni si registrano lì. Le date dei voti di IMDb restano nei dati locali, perché TMDB non le conserva.
 
 ## Modello dei dati
 
 Tutti gli ID sono quelli TMDB, con l'ID IMDb come riferimento esterno.
+
+I primi quattro file contengono dati personali e non vanno su git.
 
 - `data/titles.json`: titoli noti (film o serie), con ID TMDB e IMDb, titolo originale e italiano, anno e lingua originale.
 - `data/ratings.json`: i miei voti, con titolo, voto da 1 a 10, data e fonte (`imdb`, `tmdb`).
@@ -79,13 +76,32 @@ Un titolo passa il filtro se il servizio offre l'audio nella lingua originale e,
 
 Le regole per servizio stanno in `config/services.json` e si possono correggere a mano.
 
+## Recupero delle serie viste
+
+Lo storico IMDb contiene solo 55 serie: molte di quelle viste non sono mai state registrate. Senza questo passaggio il recommender proporrebbe serie già viste e conoscerebbe male i miei gusti.
+
+1. **Proposta dei candidati**: una lista di serie che probabilmente ho visto, dalle più probabili:
+    - quelle trovate negli export GDPR (Prime Video, HBO Max), quando arrivano;
+    - quelle simili alle serie già votate;
+    - le più popolari in Italia dagli anni '90 a oggi, comprese quelle non più disponibili sui miei servizi.
+2. **Revisione rapida**: una pagina locale con le locandine e una risposta con un clic per ogni serie:
+    - *vista*, con voto da 1 a 10;
+    - *vista, senza voto*;
+    - *iniziata e abbandonata* (segnale negativo);
+    - *non vista*;
+    - *da vedere* (va in watchlist).
+    C'è anche una ricerca per aggiungere le serie che la lista non propone. A ogni voto alto la lista si aggiorna con serie simili.
+3. **Salvataggio**: voti e watchlist vanno su TMDB. TMDB non prevede "vista senza voto" né "abbandonata": questi due stati vanno in due liste private sull'account TMDB. Le risposte *non vista* restano in locale, per non riproporre la stessa domanda.
+
+La pagina gira solo sul PC, perché usa la sessione TMDB. Si può interrompere e riprendere, e riusare per i film e dopo ogni nuovo export.
+
 ## Raccomandazioni
 
 1. **Candidati**:
     - i titoli consigliati e simili, secondo TMDB, a quelli che ho votato almeno 8;
     - la mia watchlist;
     - i titoli più apprezzati disponibili sui miei servizi.
-2. **Esclusioni**: i titoli già visti o votati.
+2. **Esclusioni**: i titoli già visti, votati o abbandonati.
 3. **Filtri**: disponibilità sui miei servizi (offerte in abbonamento o gratuite) e lingua.
 4. **Punteggio**: affinità con i miei voti (generi, registi, attori in comune con i titoli votati alti), voto medio TMDB, appartenenza alla watchlist.
 5. **Motivazione**: una riga per titolo ("perché hai votato 9 *X* e *Y*"). In seguito si potrà generare con un LLM.
@@ -106,7 +122,15 @@ L'API GraphQL (`https://apis.justwatch.com/graphql`, senza autenticazione) forni
 - le offerte per servizio con il tipo (`FLATRATE` = in abbonamento, `RENT` = noleggio, `BUY` = acquisto), la qualità (`SD`, `HD`, `_4K`) e il prezzo (stringa in formato italiano, es. `"2,99€"`);
 - le liste `audioLanguages` e `subtitleLanguages` per offerta.
 
-I dati linguistici ci sono per Disney+. Sono vuoti per TIMVision, dove servirà la regola di default per servizio. Per Prime Video in abbonamento, HBO Max, NOW e RaiPlay la copertura va verificata su un campione più ampio.
+Copertura dei dati linguistici sui 100 film e le 100 serie più popolari di ogni servizio (73 film per TIMVision):
+
+| Servizio | Audio (film / serie) | Sottotitoli (film / serie) |
+| --- | --- | --- |
+| Prime Video | 100% / 100% | 92% / 92% |
+| Disney+ | 99% / 100% | 95% / 94% |
+| HBO Max, NOW, RaiPlay, TIMVision | 0% | 0% |
+
+Per gli ultimi quattro servizi JustWatch non dà mai le lingue: vale la regola di default, oppure serve un'altra fonte.
 
 ID dei servizi in Italia:
 
@@ -123,16 +147,16 @@ Si usano solo le offerte di tipo `FLATRATE`, `FREE` e `ADS` di questi servizi; `
 
 ## Tappe
 
-1. **Spike tecnico** (fatto, vedi sopra; resta da allargare il campione per Prime Video, HBO Max, NOW e RaiPlay): verificare con dati reali che JustWatch fornisca davvero offerte, prezzi e lingue per l'Italia sui miei servizi, e individuare gli ID dei servizi.
-2. **Import IMDb**: dal CSV ai dati del repository, con collegamento a TMDB e report dei titoli non trovati.
-3. **Migrazione su TMDB**: caricare voti e watchlist sull'account TMDB (con prova a vuoto prima).
-4. **Pipeline notturna**: sincronizzazione da TMDB e JustWatch, filtri, raccomandazioni, controllo anti-cancellazione, commit.
-5. **Webapp** sull'hosting scelto.
-6. **Import degli export GDPR**, man mano che arrivano.
+1. **Spike tecnico** (fatto, vedi sopra): verificare con dati reali che JustWatch fornisca davvero offerte, prezzi e lingue per l'Italia sui miei servizi, e individuare gli ID dei servizi.
+2. **Import IMDb** (fatto: 2.491 titoli da due account, tutti collegati): dai CSV ai dati locali, con collegamento a TMDB e report dei titoli non trovati.
+3. **Migrazione su TMDB** (fatta: 2.397 voti e 94 titoli in watchlist): caricare voti e watchlist sull'account TMDB (con prova a vuoto prima).
+4. **Recupero delle serie viste**: pagina locale di revisione rapida (vedi sopra).
+5. **Pipeline notturna**: sincronizzazione da TMDB e JustWatch, filtri, raccomandazioni, controllo anti-cancellazione, commit.
+6. **Webapp** su GitHub Pages.
+7. **Import degli export GDPR**, man mano che arrivano.
 
 ## Cosa serve per partire
 
 - [x] Token API di TMDB: in `.env` come `TMDB_API_KEY`. È un token v4, da inviare nell'header `Authorization: Bearer`.
-- [ ] L'export CSV di IMDb: voti ed eventualmente watchlist, da mettere in `data/raw/`.
-- [x] Repository GitHub: `angian00/multirecommender`, privato.
-- [ ] La scelta dell'hosting della webapp.
+- [x] L'export CSV dei voti di IMDb, in `data/raw/`.
+- [x] Repository GitHub: `angian00/multirecommender`, pubblico.
