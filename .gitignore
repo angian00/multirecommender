@@ -1,0 +1,13 @@
+# Segreti
+.env
+
+# Bozze di prompt
+_prompt*
+*_prompt.md
+
+# Export personali grezzi
+data/raw/
+
+# Python
+__pycache__/
+.venv/
