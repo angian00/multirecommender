@@ -1,0 +1,115 @@
+import tempfile
+import unittest
+import urllib.error
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+from pipeline import store, sync_review_lists
+from pipeline.review_server import ReviewError, ReviewSession
+from pipeline.series_candidates import Candidates
+
+
+def result(tmdb_id, votes, language="en", genres=()):
+    return {
+        "id": tmdb_id, "name": f"Serie {tmdb_id}", "original_name": f"Series {tmdb_id}", "original_language": language,
+        "first_air_date": "2001-01-01", "poster_path": None, "overview": "", "vote_count": votes, "genre_ids": list(genres),
+    }
+
+
+class ReviewTestCase(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = Path(folder.name)
+        for target in (patch.object(store, "DATA_DIR", path), patch("pipeline.series_candidates.CACHE_FILE", path / "cache.json")):
+            target.start()
+            self.addCleanup(target.stop)
+        store.save("ratings", {"tv:1": {"rating": 8, "date": "2013-01-01", "source": "imdb"}})
+        self.client = MagicMock()
+        self.client.get.return_value = {"results": [result(9, 10)]}
+        self.candidates = Candidates(self.client)
+        self.candidates.remember([result(1, 900), result(2, 800), result(3, 700, "ja", [16]), result(4, 600, "ja", [16])])
+        self.session = ReviewSession(self.client, 77, self.candidates)
+
+    def queued(self):
+        return [item["key"] for item in self.session.queue()["items"]]
+
+
+class SessionTest(ReviewTestCase):
+    def test_rating_goes_to_tmdb_and_undo_restores_everything(self):
+        self.assertEqual(self.queued(), ["tv:2", "tv:3", "tv:4"])
+        self.session.answer("tv:2", "rated", 9)
+        self.client.rate.assert_called_once_with("tv:2", 9)
+        self.assertEqual(store.load("ratings")["tv:2"]["rating"], 9)
+        self.assertNotIn("tv:2", self.queued())
+        self.assertIn("tv:9", self.queued())
+        self.session.undo()
+        self.client.delete_rating.assert_called_once_with("tv:2")
+        self.assertEqual(store.load("ratings").keys(), {"tv:1"})
+        self.assertEqual(store.load("reviews"), {})
+        self.assertIn("tv:2", self.queued())
+
+    def test_changing_an_old_rating_can_be_undone(self):
+        self.session.answer("tv:1", "rated", 5)
+        self.session.undo()
+        self.assertEqual(self.client.rate.call_args.args, ("tv:1", 8))
+        self.assertEqual(store.load("ratings")["tv:1"], {"rating": 8, "date": "2013-01-01", "source": "imdb"})
+
+    def test_old_rating_cannot_be_removed(self):
+        with self.assertRaises(ReviewError):
+            self.session.answer("tv:1", "unseen", None)
+        self.assertIn("tv:1", store.load("ratings"))
+
+    def test_watchlist_then_seen(self):
+        self.session.answer("tv:2", "watchlist", None)
+        self.client.set_watchlist.assert_called_with(77, "tv:2", True)
+        self.session.answer("tv:2", "seen", None)
+        self.client.set_watchlist.assert_called_with(77, "tv:2", False)
+        self.assertEqual(store.load("watchlist"), {})
+        self.client.rate.assert_not_called()
+
+    def test_nothing_is_saved_when_tmdb_fails(self):
+        self.client.rate.side_effect = urllib.error.URLError("offline")
+        with self.assertRaises(urllib.error.URLError):
+            self.session.answer("tv:2", "rated", 9)
+        self.assertEqual(store.load("reviews"), {})
+        self.assertNotIn("tv:2", store.load("ratings"))
+
+    def test_invalid_input(self):
+        for arguments in (("tv:2", "rated", 11), ("tv:2", "rated", None), ("tv:2", "altro", None), ("tv:404", "seen", None)):
+            with self.assertRaises(ReviewError):
+                self.session.answer(*arguments)
+
+    def test_unseen_answers_push_similar_series_down(self):
+        self.candidates.remember([result(5, 100)])
+        self.assertLess(self.queued().index("tv:4"), self.queued().index("tv:5"))
+        self.session.answer("tv:3", "unseen", None)
+        self.candidates.remember([result(n, 1) for n in range(100, 110)] + [result(n, 1, "ja", [16]) for n in range(200, 210)])
+        for n in range(200, 210):
+            self.session.answer(f"tv:{n}", "unseen", None)
+        self.assertGreater(self.queued().index("tv:4"), self.queued().index("tv:5"))
+
+
+class ListTest(ReviewTestCase):
+    def test_sync_adds_missing_and_removes_only_changed(self):
+        store.save("reviews", {"tv:2": {"status": "seen"}, "tv:3": {"status": "abandoned"}})
+        store.save("review_lists", {"seen": 11, "abandoned": 12})
+        remote = {"/list/11": ["3", "50"], "/list/12": ["3"]}
+
+        def v4(method, path, body=None, **params):
+            return {"total_pages": 1, "results": [{"media_type": "tv", "id": i} for i in remote[path]]} if method == "GET" else {}
+
+        self.client.v4.side_effect = v4
+        with patch.object(sync_review_lists, "read_setting", return_value="t"), patch.object(
+            sync_review_lists, "TmdbClient", return_value=self.client
+        ), patch("builtins.print"):
+            sync_review_lists.main()
+        writes = [call.args for call in self.client.v4.call_args_list if call.args[0] != "GET"]
+        self.assertEqual(writes, [
+            ("POST", "/list/11/items", {"items": [{"media_type": "tv", "media_id": 2}]}),
+            ("DELETE", "/list/11/items", {"items": [{"media_type": "tv", "media_id": 3}]}),
+        ])
+
+
+if __name__ == "__main__":
+    unittest.main()

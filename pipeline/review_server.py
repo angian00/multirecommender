@@ -1,0 +1,213 @@
+"""Pagina locale per registrare in fretta le serie già viste.
+
+Uso: python3 -m pipeline.review_server [--port 8765]
+
+Voti e watchlist vengono scritti subito su TMDB; tutte le risposte sono salvate
+in data/reviews.json. Ascolta solo su questo computer.
+"""
+
+import argparse
+import datetime
+import json
+import threading
+import urllib.error
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from pipeline import store
+from pipeline.series_candidates import SIMILAR_MIN_RATING, Candidates
+from pipeline.tmdb import TmdbClient, read_setting
+
+PAGE = Path(__file__).with_name("review.html")
+STATUSES = ("rated", "seen", "abandoned", "unseen", "watchlist")
+
+
+class ReviewError(Exception):
+    """Richiesta non valida, con un messaggio da mostrare nella pagina."""
+
+
+class ReviewSession:
+    def __init__(self, client: TmdbClient, account_id: int, candidates: Candidates):
+        self._client, self._account_id, self._candidates = client, account_id, candidates
+        self._lock = threading.Lock()
+        self._history: list[tuple[str, dict]] = []
+        self._data = {name: store.load(name) for name in ("reviews", "ratings", "watchlist")}
+        self._titles = store.load("titles")
+
+    def _state(self, key: str) -> dict:
+        return {name: records.get(key) for name, records in self._data.items()}
+
+    def _apply(self, key: str, target: dict) -> None:
+        """Porta TMDB e poi i file locali allo stato richiesto."""
+        current = self._state(key)
+        if target["ratings"] != current["ratings"]:
+            if target["ratings"]:
+                self._client.rate(key, target["ratings"]["rating"])
+            else:
+                self._client.delete_rating(key)
+        # Votare un titolo può toglierlo dalla watchlist su TMDB: lo stato va riscritto dopo il voto.
+        if target["watchlist"] != current["watchlist"]:
+            self._client.set_watchlist(self._account_id, key, target["watchlist"] is not None)
+        for name, record in target.items():
+            if record == current[name]:
+                continue
+            if record is None:
+                del self._data[name][key]
+            else:
+                self._data[name][key] = record
+            store.save(name, self._data[name], allow_shrink=record is None)
+
+    def _save_title(self, key: str) -> None:
+        if key not in self._titles:
+            item = self._candidates.items[key]
+            fields = ("title", "original_title", "original_language", "year")
+            self._titles[key] = {"type": "tv", "tmdb_id": int(key[3:]), "imdb_id": None, **{f: item[f] for f in fields}}
+            store.save("titles", self._titles)
+
+    def answer(self, key: str, status: str, rating: int | None) -> None:
+        if key not in self._candidates.items or status not in STATUSES:
+            raise ReviewError("Serie o risposta sconosciuta")
+        if status == "rated" and (type(rating) is not int or not 1 <= rating <= 10):
+            raise ReviewError("Il voto deve essere un numero intero da 1 a 10")
+        with self._lock:
+            current = self._state(key)
+            if current["ratings"] and not current["reviews"] and status != "rated":
+                raise ReviewError("Questa serie ha già un voto: puoi cambiarlo, non toglierlo")
+            today = datetime.date.today().isoformat()
+            target = {
+                "reviews": {"status": status, "date": today},
+                "ratings": {"rating": rating, "date": today, "source": "tmdb"} if status == "rated" else None,
+                "watchlist": (current["watchlist"] or {"date": today, "source": "tmdb"}) if status == "watchlist" else None,
+            }
+            self._save_title(key)
+            self._apply(key, target)
+            self._history.append((key, current))
+            if status == "rated" and rating >= SIMILAR_MIN_RATING:
+                try:
+                    self._candidates.add_similar(key, rating)
+                    self._candidates.save()
+                except (urllib.error.URLError, TimeoutError):
+                    pass  # il voto è salvo: mancano solo i suggerimenti simili
+
+    def undo(self) -> dict:
+        with self._lock:
+            if not self._history:
+                raise ReviewError("Nessuna risposta da annullare")
+            key, previous = self._history[-1]
+            self._apply(key, previous)
+            self._history.pop()
+            return self._describe(self._candidates.items[key])
+
+    def _describe(self, item: dict) -> dict:
+        key = item["key"]
+        review, rating = self._data["reviews"].get(key), self._data["ratings"].get(key)
+        status = review["status"] if review else "rated" if rating else "watchlist" if key in self._data["watchlist"] else None
+        reasons = [self._titles[k]["title"] for k in self._candidates.reasons(key) if k in self._titles]
+        return {**item, "status": status, "rating": rating and rating["rating"], "similar_to": reasons[:3]}
+
+    def queue(self, limit: int = 30) -> dict:
+        with self._lock:
+            excluded = self._data["ratings"].keys() | self._data["watchlist"].keys()
+            ranked = self._candidates.ranked(self._data["reviews"], excluded)
+            counts = {status: 0 for status in STATUSES}
+            for review in self._data["reviews"].values():
+                counts[review["status"]] += 1
+            return {"items": [self._describe(i) for i in ranked[:limit]], "remaining": len(ranked), "counts": counts}
+
+    def search(self, query: str) -> dict:
+        page = self._client.get("/search/tv", query=query, language="it-IT")
+        with self._lock:
+            return {"items": [self._describe(item) for item in self._candidates.remember(page["results"][:12])]}
+
+
+def make_handler(session: ReviewSession, port: int) -> type[BaseHTTPRequestHandler]:
+    class Handler(BaseHTTPRequestHandler):
+        def _send(self, status: int, body: bytes, content_type: str) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, produce) -> None:
+            try:
+                status, payload = 200, produce()
+            except (ReviewError, ValueError, KeyError) as error:
+                status, payload = 400, {"error": str(error) if isinstance(error, ReviewError) else "Richiesta non valida"}
+            except urllib.error.HTTPError as error:
+                hint = ": ripeti python3 -m pipeline.tmdb_login" if error.code == 401 else ""
+                status, payload = 502, {"error": f"TMDB ha rifiutato la richiesta (HTTP {error.code}){hint}"}
+            except (urllib.error.URLError, TimeoutError):
+                status, payload = 502, {"error": "TMDB non risponde: controlla la connessione"}
+            self._send(status, json.dumps(payload, ensure_ascii=False).encode(), "application/json; charset=utf-8")
+
+        def _is_local(self) -> bool:
+            """Blocca le richieste che altri siti provano a far partire dal browser."""
+            if self.headers.get("Host") in (f"localhost:{port}", f"127.0.0.1:{port}"):
+                return True
+            self._send(403, b"Host non consentito", "text/plain; charset=utf-8")
+            return False
+
+        def do_GET(self) -> None:
+            if not self._is_local():
+                return
+            url = urllib.parse.urlsplit(self.path)
+            if url.path == "/":
+                self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+            elif url.path == "/api/queue":
+                self._json(session.queue)
+            elif url.path == "/api/search":
+                self._json(lambda: session.search(urllib.parse.parse_qs(url.query)["q"][0]))
+            else:
+                self._send(404, b"Non trovato", "text/plain; charset=utf-8")
+
+        def do_POST(self) -> None:
+            if not self._is_local():
+                return
+            # Un altro sito non può inviare JSON senza un permesso CORS, che qui non viene mai dato.
+            if self.headers.get("Content-Type") != "application/json":
+                self._send(415, b"Serve JSON", "text/plain; charset=utf-8")
+                return
+            raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+
+            def handle() -> dict:
+                body = json.loads(raw)
+                if self.path == "/api/undo":
+                    return {"item": session.undo()}
+                if self.path == "/api/answer":
+                    session.answer(body["key"], body["status"], body.get("rating"))
+                    return {"ok": True}
+                raise ReviewError("Operazione sconosciuta")
+
+            self._json(handle)
+
+        def log_message(self, *args) -> None:
+            pass
+
+    return Handler
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Pagina locale per registrare le serie viste")
+    parser.add_argument("--port", type=int, default=8765)
+    args = parser.parse_args()
+    session_id = read_setting("TMDB_SESSION_ID")
+    if not session_id:
+        raise SystemExit("Manca la sessione TMDB: esegui prima python3 -m pipeline.tmdb_login")
+    client = TmdbClient(session_id)
+    candidates = Candidates(client)
+    print("Preparo la lista delle serie...", flush=True)
+    candidates.load(store.load("ratings"))
+    session = ReviewSession(client, client.account()["id"], candidates)
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(session, args.port))
+    print(f"Pagina pronta: http://localhost:{args.port}  (Ctrl+C per uscire)", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nRisposte salvate")
+
+
+if __name__ == "__main__":
+    main()

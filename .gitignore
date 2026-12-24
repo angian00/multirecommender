@@ -13,6 +13,9 @@ data/ratings.json
 data/titles.json
 data/watchlist.json
 data/views.json
+data/reviews.json
+data/review_lists.json
+data/cache/
 
 # Python
 __pycache__/

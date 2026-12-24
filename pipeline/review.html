@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Serie già viste</title>
+<style>
+  :root { color-scheme: light dark; --bg: light-dark(#f6f5f1, #17191c); --panel: light-dark(#fff, #212429);
+    --ink: light-dark(#1d2024, #eceae4); --muted: light-dark(#5f646b, #a3a8af); --line: light-dark(#d9d7d0, #393e45);
+    --accent: light-dark(#0b6b5d, #5cc9b5); --error: light-dark(#a32020, #ff9d92); }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 20px 16px 40px; }
+  header { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; }
+  h1 { font-size: 1.25rem; margin: 0; }
+  h2 { font-size: 1.7rem; line-height: 1.2; margin: 0; text-wrap: balance; }
+  input { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; width: 260px; max-width: 100%; }
+  button { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; min-height: 44px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .muted { color: var(--muted); } .small { font-size: .875rem; }
+  #error { color: var(--error); min-height: 1.5em; margin: 8px 0; }
+  #card { display: grid; grid-template-columns: 240px 1fr; gap: 28px; }
+  .poster { width: 100%; aspect-ratio: 2/3; object-fit: cover; border-radius: 6px; background: var(--line); display: block; }
+  #overview { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+  .ratings { display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; margin: 6px 0 18px; }
+  .ratings button { padding: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .ratings button.current { background: var(--accent); color: var(--bg); }
+  .answers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  kbd { font: .75rem ui-monospace, monospace; color: var(--muted); margin-left: 6px; }
+  footer { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
+  #results { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 14px; margin-bottom: 24px; }
+  #results button { padding: 6px; text-align: left; display: flex; flex-direction: column; gap: 6px; }
+  [hidden] { display: none !important; }
+  @media (max-width: 620px) { #card { grid-template-columns: 1fr; gap: 16px; } .poster.main { width: 150px; } .ratings { grid-template-columns: repeat(5, 1fr); } kbd { display: none; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>L'hai vista?</h1>
+    <input id="search" type="search" placeholder="Cerca una serie" aria-label="Cerca una serie">
+  </header>
+  <p id="error" role="alert"></p>
+  <section id="results" aria-label="Risultati della ricerca" hidden></section>
+  <p id="message" class="muted">Carico le serie…</p>
+  <article id="card" hidden>
+    <div><img id="poster" class="poster main" alt=""></div>
+    <div>
+      <h2 id="title"></h2>
+      <p id="meta" class="muted"></p>
+      <p id="overview"></p>
+      <p id="similar" class="muted small"></p>
+      <div>Vista, voto:</div>
+      <div class="ratings" id="ratings"></div>
+      <div class="answers">
+        <button data-status="unseen">Non vista<kbd>N</kbd></button>
+        <button data-status="seen">Vista, senza voto<kbd>V</kbd></button>
+        <button data-status="abandoned">Abbandonata<kbd>A</kbd></button>
+        <button data-status="watchlist">Da vedere<kbd>W</kbd></button>
+      </div>
+    </div>
+  </article>
+  <footer>
+    <span id="progress" class="muted small" aria-live="polite"></span>
+    <button id="undo" disabled>Annulla l'ultima<kbd>Z</kbd></button>
+  </footer>
+  <p class="muted small">Tastiera: 1–9 per il voto, 0 per il 10.</p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const LABELS = { rated: "votata", seen: "vista", abandoned: "abbandonata", unseen: "non vista", watchlist: "da vedere" };
+const languages = new Intl.DisplayNames("it", { type: "language" });
+let queue = [], current = null, counts = {}, remaining = 0, undoable = 0, busy = Promise.resolve(), waiting = 0;
+const answered = new Set();
+
+async function api(path, body) {
+  const options = body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  let response;
+  try { response = await fetch(path, options); }
+  catch { throw new Error("Il programma locale non risponde: è ancora aperto nel terminale?"); }
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error);
+  return data;
+}
+
+function setPoster(image, item) {
+  if (item.poster) image.src = `https://image.tmdb.org/t/p/w342${item.poster}`;
+  else image.removeAttribute("src");
+  image.alt = item.poster ? `Locandina di ${item.title}` : "";
+}
+
+function render() {
+  $("card").hidden = !current;
+  $("message").hidden = !!current;
+  $("undo").disabled = !undoable;
+  $("progress").textContent = `Viste ${(counts.rated || 0) + (counts.seen || 0)} · abbandonate ${counts.abandoned || 0} · ` +
+    `da vedere ${counts.watchlist || 0} · non viste ${counts.unseen || 0} · ancora ${remaining} proposte`;
+  if (!current) { $("message").textContent = "Nessun'altra serie da proporre. Puoi cercarne una per nome."; return; }
+  setPoster($("poster"), current);
+  $("title").textContent = current.title;
+  let language = current.original_language;
+  try { language = languages.of(language); } catch {}
+  const details = [current.year, language];
+  if (current.original_title !== current.title) details.unshift(current.original_title);
+  if (current.status) details.push(`già registrata: ${LABELS[current.status]}${current.rating ? " " + current.rating : ""}`);
+  $("meta").textContent = details.filter(Boolean).join(" · ");
+  $("overview").textContent = current.overview;
+  $("similar").textContent = current.similar_to.length ? `Simile a ${current.similar_to.join(", ")}` : "";
+  for (const button of $("ratings").children) button.classList.toggle("current", +button.textContent === current.rating);
+  if (queue[0]?.poster) new Image().src = `https://image.tmdb.org/t/p/w342${queue[0].poster}`;
+}
+
+async function refill() {
+  const data = await api("/api/queue");
+  counts = data.counts; remaining = data.remaining;
+  queue = data.items.filter(item => item.key !== current?.key && !answered.has(item.key));
+  if (!current) current = queue.shift() || null;
+  render();
+}
+
+// Le scritture vanno in fila: la pagina passa subito alla serie dopo, senza aspettare TMDB.
+function enqueue(task) {
+  waiting++;
+  busy = busy.then(task).catch(error => { $("error").textContent = error.message; }).finally(() => { waiting--; });
+  return busy;
+}
+
+function answer(status, rating) {
+  if (!current) return;
+  const item = current;
+  $("error").textContent = "";
+  answered.add(item.key);
+  current = queue.shift() || null;
+  render();
+  enqueue(async () => {
+    try { await api("/api/answer", { key: item.key, status, rating }); undoable++; }
+    catch (error) {
+      answered.delete(item.key);
+      if (current) queue.unshift(current);
+      current = item; render();
+      throw new Error(`${item.title}: ${error.message}`);
+    }
+    await refill();
+  });
+}
+
+function undo() {
+  if (!undoable && !waiting) return;
+  $("error").textContent = "";
+  enqueue(async () => {
+    const { item } = await api("/api/undo", {});
+    undoable--; answered.delete(item.key);
+    if (current && current.key !== item.key) queue.unshift(current);
+    current = item;
+    await refill();
+  });
+}
+
+for (let value = 1; value <= 10; value++) {
+  const button = document.createElement("button");
+  button.textContent = value;
+  button.onclick = () => answer("rated", value);
+  $("ratings").append(button);
+}
+for (const button of document.querySelectorAll("[data-status]")) button.onclick = () => answer(button.dataset.status);
+$("undo").onclick = undo;
+
+document.addEventListener("keydown", event => {
+  if (event.target === $("search") || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+  const key = event.key.toLowerCase();
+  const status = { n: "unseen", v: "seen", a: "abandoned", w: "watchlist" }[key];
+  if (/^[0-9]$/.test(key)) answer("rated", +key || 10);
+  else if (status) answer(status);
+  else if (key === "z") undo();
+});
+
+let timer, searchId = 0;
+$("search").oninput = () => {
+  clearTimeout(timer);
+  const id = ++searchId, query = $("search").value.trim();
+  if (query.length < 2) { $("results").hidden = true; return; }
+  timer = setTimeout(async () => {
+    try {
+      const { items } = await api(`/api/search?q=${encodeURIComponent(query)}`);
+      if (id !== searchId) return;
+      $("results").replaceChildren(...items.map(item => {
+        const button = document.createElement("button"), image = new Image(), label = document.createElement("span");
+        image.className = "poster"; setPoster(image, item); image.alt = "";
+        label.className = "small";
+        label.textContent = `${item.title}${item.year ? ` (${item.year})` : ""}${item.status ? ` — ${LABELS[item.status]}` : ""}`;
+        button.append(image, label);
+        button.onclick = () => {
+          if (current && current.key !== item.key) queue.unshift(current);
+          queue = queue.filter(other => other.key !== item.key);
+          current = item; $("search").value = ""; $("results").hidden = true; searchId++; render();
+        };
+        return button;
+      }));
+      if (!items.length) $("results").textContent = "Nessuna serie trovata.";
+      $("results").hidden = false;
+    } catch (error) { $("error").textContent = error.message; }
+  }, 300);
+};
+
+refill().catch(error => { $("error").textContent = error.message; $("message").hidden = true; });
+</script>
+</body>
+</html>
