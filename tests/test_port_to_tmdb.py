@@ -31,7 +31,7 @@ class PortTest(unittest.TestCase):
             patch.object(TmdbClient, "account", return_value={"id": 1, "username": "test"}),
             patch.object(TmdbClient, "rated", return_value=REMOTE),
             patch.object(TmdbClient, "watchlist", return_value={"tv:9"}),
-            patch.object(TmdbClient, "add_to_watchlist") as add,
+            patch.object(TmdbClient, "set_watchlist") as add,
             patch.object(TmdbClient, "rate") as rate,
             redirect_stdout(io.StringIO()),
         ):

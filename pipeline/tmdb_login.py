@@ -1,33 +1,27 @@
-"""Autorizza la pipeline a scrivere sull'account TMDB e salva la sessione in .env.
+"""Autorizza la pipeline a scrivere sull'account TMDB e salva le credenziali in .env.
 
 Uso, da un terminale interattivo: python3 -m pipeline.tmdb_login
+
+Un'unica approvazione dà il token utente v4 (liste) e la sessione v3 (voti e watchlist).
 """
 
 import urllib.error
 
-from pipeline.tmdb import ENV_FILE, TmdbClient
-
-
-def save_session(session_id: str) -> None:
-    lines = ENV_FILE.read_text(encoding="utf-8").splitlines() if ENV_FILE.exists() else []
-    lines = [line for line in lines if line.strip() and not line.startswith("TMDB_SESSION_ID=")]
-    lines.append(f"TMDB_SESSION_ID={session_id}")
-    ENV_FILE.touch(mode=0o600)
-    ENV_FILE.chmod(0o600)
-    ENV_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
+from pipeline.tmdb import TmdbClient, save_settings
 
 
 def main() -> None:
     client = TmdbClient()
-    request_token = client.get("/authentication/token/new")["request_token"]
-    print(f"Apri questa pagina e approva l'accesso:\n\n  https://www.themoviedb.org/authenticate/{request_token}\n")
+    request_token = client.v4("POST", "/auth/request_token", {})["request_token"]
+    print(f"Apri questa pagina e approva l'accesso:\n\n  https://www.themoviedb.org/auth/access?request_token={request_token}\n")
     input("Dopo aver approvato, premi Invio... ")
     try:
-        session_id = client.post("/authentication/session/new", {"request_token": request_token})["session_id"]
+        user_token = client.v4("POST", "/auth/access_token", {"request_token": request_token})["access_token"]
+        session_id = client.post("/authentication/session/convert/4", {"access_token": user_token})["session_id"]
     except urllib.error.HTTPError as error:
-        raise SystemExit(f"TMDB non ha creato la sessione (HTTP {error.code}): accesso non approvato o scaduto")
-    save_session(session_id)
-    print(f"Sessione salvata in .env per l'account {TmdbClient(session_id).account()['username']}")
+        raise SystemExit(f"TMDB non ha dato l'accesso (HTTP {error.code}): richiesta non approvata o scaduta")
+    save_settings({"TMDB_SESSION_ID": session_id, "TMDB_USER_TOKEN": user_token})
+    print(f"Accesso salvato in .env per l'account {TmdbClient(session_id).account()['username']}")
 
 
 if __name__ == "__main__":

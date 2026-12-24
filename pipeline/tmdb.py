@@ -8,7 +8,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-BASE_URL = "https://api.themoviedb.org/3"
+BASE_URL = "https://api.themoviedb.org"
 ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
 MAX_ATTEMPTS = 4
 
@@ -24,23 +24,34 @@ def read_setting(name: str) -> str | None:
     return value or None
 
 
+def save_settings(settings: dict[str, str]) -> None:
+    """Aggiorna i valori nel file .env, leggibile solo dall'utente."""
+    lines = ENV_FILE.read_text(encoding="utf-8").splitlines() if ENV_FILE.exists() else []
+    lines = [line for line in lines if line.strip() and line.partition("=")[0].strip() not in settings]
+    lines += [f"{name}={value}" for name, value in settings.items()]
+    ENV_FILE.touch(mode=0o600)
+    ENV_FILE.chmod(0o600)
+    ENV_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 class TmdbClient:
-    def __init__(self, session_id: str | None = None):
+    def __init__(self, session_id: str | None = None, user_token: str | None = None):
         token = read_setting("TMDB_API_KEY")
         if not token:
             raise SystemExit("TMDB_API_KEY non trovata né nell'ambiente né in .env")
         self._token = token
         self._session_id = session_id
+        self._user_token = user_token
 
-    def _request(self, method: str, path: str, params: dict, body: dict | None = None) -> dict:
-        if self._session_id:
+    def _request(self, method: str, path: str, params: dict, body: dict | None = None, version: int = 3) -> dict:
+        if self._session_id and version == 3:
             params = {**params, "session_id": self._session_id}
         request = urllib.request.Request(
-            f"{BASE_URL}{path}?{urllib.parse.urlencode(params)}",
+            f"{BASE_URL}/{version}{path}?{urllib.parse.urlencode(params)}",
             method=method,
             data=json.dumps(body).encode() if body is not None else None,
             headers={
-                "Authorization": f"Bearer {self._token}",
+                "Authorization": f"Bearer {self._user_token if version == 4 and self._user_token else self._token}",
                 "Accept": "application/json",
                 "Content-Type": "application/json",
             },
@@ -63,6 +74,10 @@ class TmdbClient:
 
     def post(self, path: str, body: dict) -> dict:
         return self._request("POST", path, {}, body)
+
+    def v4(self, method: str, path: str, body: dict | None = None, **params) -> dict:
+        """API v4: serve per le liste, che nella v3 accettano solo film."""
+        return self._request(method, path, params, body, version=4)
 
     def find_by_imdb_id(self, imdb_id: str) -> tuple[str, dict] | None:
         """Restituisce (tipo, titolo) oppure None se TMDB non conosce l'ID."""
@@ -93,11 +108,15 @@ class TmdbClient:
     def watchlist(self, account_id: int) -> set[str]:
         return set(self._account_items(account_id, "watchlist"))
 
-    def add_to_watchlist(self, account_id: int, key: str) -> None:
+    def set_watchlist(self, account_id: int, key: str, listed: bool = True) -> None:
         media_type, tmdb_id = key.split(":")
-        body = {"media_type": media_type, "media_id": int(tmdb_id), "watchlist": True}
+        body = {"media_type": media_type, "media_id": int(tmdb_id), "watchlist": listed}
         self.post(f"/account/{account_id}/watchlist", body)
 
     def rate(self, key: str, value: float) -> None:
         media_type, tmdb_id = key.split(":")
         self.post(f"/{media_type}/{tmdb_id}/rating", {"value": value})
+
+    def delete_rating(self, key: str) -> None:
+        media_type, tmdb_id = key.split(":")
+        self._request("DELETE", f"/{media_type}/{tmdb_id}/rating", {})

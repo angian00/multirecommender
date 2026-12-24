@@ -73,7 +73,7 @@ def main() -> None:
         return
 
     failed = write_all("voti", to_rate, titles, lambda key: client.rate(key, ratings[key]["rating"]))
-    failed += write_all("watchlist", to_watch, titles, lambda key: client.add_to_watchlist(account["id"], key))
+    failed += write_all("watchlist", to_watch, titles, lambda key: client.set_watchlist(account["id"], key))
     if failed:
         print("\nNon riusciti:", *failed, sep="\n  ")
         raise SystemExit(1)
