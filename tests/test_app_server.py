@@ -171,7 +171,7 @@ class ListTest(ReviewTestCase):
         remote = {"/list/11": ["3", "50"], "/list/12": ["3"], "/list/13": []}
 
         def v4(method, path, body=None, **params):
-            return {"total_pages": 1, "results": [{"media_type": "tv", "id": i} for i in remote[path]]} if method == "GET" else {}
+            return {"public": path == "/list/12", "total_pages": 1, "results": [{"media_type": "tv", "id": i} for i in remote[path]]} if method == "GET" else {}
 
         self.client.v4.side_effect = v4
         with patch.object(sync_review_lists, "read_setting", return_value="t"), patch.object(
@@ -182,6 +182,7 @@ class ListTest(ReviewTestCase):
         self.assertEqual(writes, [
             ("POST", "/list/11/items", {"items": [{"media_type": "tv", "media_id": 2}]}),
             ("DELETE", "/list/11/items", {"items": [{"media_type": "tv", "media_id": 3}]}),
+            ("PUT", "/list/12", {"public": False}),
         ])
 
 

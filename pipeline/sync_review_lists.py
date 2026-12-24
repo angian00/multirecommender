@@ -32,9 +32,12 @@ def main() -> None:
     reviews, lists = store.load("reviews"), store.load("review_lists")
     for status, name in LIST_NAMES.items():
         if status not in lists:
-            created = client.v4("POST", "/list", {"name": name, "iso_639_1": "it", "public": False})
+            created = client.v4("POST", "/list", {"name": name, "iso_639_1": "it"})
             lists[status] = created["id"]
             store.save("review_lists", lists)
+        # TMDB crea la lista pubblica anche se la si chiede privata: va cambiata dopo.
+        if client.v4("GET", f"/list/{lists[status]}")["public"]:
+            client.v4("PUT", f"/list/{lists[status]}", {"public": False})
         wanted = {key for key, review in reviews.items() if review["status"] == status}
         present = list_items(client, lists[status])
         # Toglie solo le serie che hanno cambiato risposta, non quelle aggiunte a mano su TMDB.

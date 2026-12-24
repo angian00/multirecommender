@@ -31,7 +31,7 @@ Il repository è pubblico: GitHub Pages e GitHub Actions sono gratuiti. Restano 
 ## Protezione dei dati
 
 - Voti e watchlist esistono in due copie: sull'account TMDB e nei file JSON locali. TMDB non conserva le date dei voti IMDb, che restano solo in locale e nei CSV.
-- **Da decidere**: dove tenere un backup versionato dei dati personali, visto che questo repository li esclude. Proposta: un repository privato separato, in cui ogni modifica è un commit recuperabile.
+- Il backup versionato dei dati personali è nel repository **privato** `angian00/multirecommender-data`, clonato accanto a questo. `python3 -m pipeline.backup` copia i JSON, fa commit e push; parte da solo a ogni ricalcolo dei consigli. Gli export CSV originali non ci sono: vanno conservati a parte. Per ripristinare si copiano i file da un commit del backup in `data/`.
 - I dati sono salvati come **JSON ordinato e formattato, un file per collezione**, così le differenze tra due versioni sono leggibili riga per riga.
 - Il salvataggio di una collezione viene **rifiutato se farebbe sparire dei record**, a meno che la riduzione non sia autorizzata esplicitamente. È la protezione contro le cancellazioni accidentali da sincronizzazione.
 - Branch principale da proteggere su GitHub: niente force push né cancellazione.
