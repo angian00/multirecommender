@@ -1,5 +1,6 @@
 import unittest
 
+from pipeline.justwatch import app_url, is_included
 from pipeline.recommend import Reasons, language_confidence, pick
 from pipeline.taste import TasteModel
 
@@ -29,6 +30,21 @@ class LanguageTest(unittest.TestCase):
         self.check("probable", "it", offer(), "unverified")
         self.check("verified", "no", offer(["nb"], ["it"]))
         self.check("verified", "cn", offer(["yue"], ["en"]))
+
+
+class ServiceTest(unittest.TestCase):
+    def test_hbo_links_open_in_the_app(self):
+        film, episode = "cac60c48-3202-4c9a-b7fc-acbdf4006924", "a4dae3b3-c9cd-436e-88b0-90b75ea91a55"
+        base = "https://www.hbomax.com/it/en"
+        self.assertEqual(app_url(f"{base}/movie/{film}"), f"https://play.hbomax.com/movie/{film}")
+        self.assertEqual(app_url(f"{base}/movies/blade-runner/{film}"), f"https://play.hbomax.com/movie/{film}")
+        self.assertEqual(app_url(f"{base}/show/{film}/s1/e1-pilot/{episode}"), f"https://play.hbomax.com/show/{film}")
+        self.assertEqual(app_url("https://www.disneyplus.com/browse/x"), "https://www.disneyplus.com/browse/x")
+
+    def test_media_types(self):
+        self.assertFalse(is_included({"media_types": ["tv"]}, "movie"))
+        self.assertTrue(is_included({"media_types": ["tv"]}, "tv"))
+        self.assertTrue(is_included({}, "movie"))
 
 
 class ModelTest(unittest.TestCase):

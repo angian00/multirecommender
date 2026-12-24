@@ -2,6 +2,7 @@
 
 import datetime
 import json
+import re
 import time
 import urllib.error
 import urllib.request
@@ -30,6 +31,19 @@ query($country: Country!, $packages: [String!], $types: [ObjectType!], $years: I
     } }
   }
 }"""
+
+# L'app HBO Max apre il titolo solo da indirizzi /movie/<id> e /show/<id>, senza paese e lingua.
+HBO_URL = re.compile(r"https://www\.hbomax\.com/.*?/(movie|show)s?/(?:[^/]+/)*?([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})")
+
+
+def app_url(url: str) -> str:
+    """Corregge i link che l'app del servizio non riconoscerebbe."""
+    match = HBO_URL.match(url)
+    return f"https://play.hbomax.com/{match[1]}/{match[2]}" if match else url
+
+
+def is_included(service: dict, media_type: str) -> bool:
+    return media_type in service.get("media_types", MEDIA_TYPES.values())
 
 
 def query(text: str, variables: dict) -> dict:
@@ -86,6 +100,8 @@ def fetch_catalog(config: dict) -> dict[str, dict]:
     for service in config["services"]:
         count = 0
         for object_type, media_type in MEDIA_TYPES.items():
+            if not is_included(service, media_type):
+                continue
             for node in fetch_titles(country, short_names[service["id"]], object_type):
                 content = node["content"]
                 tmdb_id = content["externalIds"]["tmdbId"]

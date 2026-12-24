@@ -166,12 +166,14 @@ def main() -> None:
             continue
         offers = []
         for service in config["services"]:
+            if not justwatch.is_included(service, key.split(":")[0]):
+                continue
             offer = title["offers"].get(str(service["id"]))
             confidence = offer and language_confidence(
                 info["language"], offer, service["default_confidence"], config["subtitle_languages"]
             )
             if confidence:
-                offers.append({"service": service["name"], "url": offer["url"], "confidence": confidence})
+                offers.append({"service": service["name"], "url": justwatch.app_url(offer["url"]), "confidence": confidence})
         if not offers:
             discarded += 1
             continue

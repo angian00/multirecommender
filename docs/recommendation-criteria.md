@@ -10,6 +10,7 @@ Sono i titoli inclusi nei sei servizi attivi secondo JustWatch (abbonamento o gr
 
 - i titoli già votati, visti, in corso, abbandonati o segnati "non mi interessa". Quelli "non visti" e "da vedere" restano candidati;
 - noleggi e acquisti;
+- i film di NOW, perché non ho il pass Cinema: di NOW contano solo le serie (`media_types` in `config/services.json`);
 - i titoli con meno di 1.000 voti su IMDb, salvo quelli in watchlist: i dati sono troppo pochi per una previsione sensata;
 - i film più corti di 40 minuti.
 
