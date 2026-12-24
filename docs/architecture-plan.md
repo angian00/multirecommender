@@ -101,7 +101,7 @@ La pagina gira solo sul PC, perché usa la sessione TMDB. Si può interrompere e
     - i titoli consigliati e simili, secondo TMDB, a quelli che ho votato almeno 8;
     - la mia watchlist;
     - i titoli più apprezzati disponibili sui miei servizi.
-2. **Esclusioni**: i titoli già visti, votati o abbandonati.
+2. **Esclusioni**: i titoli già visti, votati, abbandonati o in corso di visione.
 3. **Filtri**: disponibilità sui miei servizi (offerte in abbonamento o gratuite) e lingua.
 4. **Punteggio**: affinità con i miei voti (generi, registi, attori in comune con i titoli votati alti), voto medio TMDB, appartenenza alla watchlist.
 5. **Motivazione**: una riga per titolo ("perché hai votato 9 *X* e *Y*"). In seguito si potrà generare con un LLM.
@@ -113,6 +113,11 @@ Sito statico in HTML e JavaScript senza build complesse. Viste previste:
 - **Consigliati**: elenco filtrabile per tipo (film o serie), servizio, livello di confidenza della lingua.
 - **Watchlist disponibile**: i titoli della watchlist che oggi si possono vedere.
 - **Storico**: visioni e voti.
+
+Requisiti comuni a tutte le interfacce, compresa una prossima versione della pagina di recupero:
+
+- mostrare il **genere** di ogni titolo (TMDB lo fornisce già) e permettere di filtrare per genere;
+- prevedere per le serie lo stato **"in corso di visione"**, distinto da vista e abbandonata, con o senza voto. TMDB non ha questo stato: serve una terza lista privata, come per "vista senza voto" e "abbandonata".
 
 ## Risultati dello spike su JustWatch (24/12/2026)
 
