@@ -14,14 +14,37 @@ L'export di Goodreads contiene 1.035 libri: 952 letti (950 con voto) e 83 da leg
 
 `python3 -m pipeline.import_goodreads <file.csv>` salva la libreria in `data/books.json`, escluso dal repository pubblico e copiato in quello privato. Goodreads non ha più API pubbliche: per aggiornare i voti si rifà l'export e si rilancia il comando.
 
-## Fonti valutate
+## Fonti
 
-| Fonte | Esito |
-| --- | --- |
-| Hardcover | **Scelta proposta.** API GraphQL gratuita (in beta), 5.000 richieste al giorno; per ogni libro circa 100 titoli simili, tag e collegamenti ad altre piattaforme. Serve un account con token. Copertura dei miei libri, soprattutto italiani, da misurare |
-| Open Library | Integrazione. Su 60 miei libri votati ne trova 49, ma solo 30 con almeno 3 argomenti e 12 con almeno 20 voti |
-| goodbooks-10k | Scartata: contiene solo 197 dei miei 950 libri votati |
-| Goodreads | Solo export manuale |
+Criteri: completezza del catalogo (soprattutto italiano), apertura dei dati, indipendenza da aziende aggressive nella monetizzazione. Le piattaforme di lettura nascono, chiudono e cambiano proprietario (aNobii, l'API di Goodreads): nessuna deve essere indispensabile.
+
+**L'archivio principale sono i miei dati** (`data/books.json` e le risposte, con copia nel repository privato), non l'account di una piattaforma. Ogni libro ha un identificativo mio, con ISBN e codici esterni come attributi. Le fonti si possono sostituire e ciò che forniscono si conserva in locale.
+
+| Ruolo | Fonte | Chi c'è dietro | Cosa dà | Rischio |
+| --- | --- | --- | --- | --- |
+| Catalogo italiano | SBN | Biblioteche italiane (ICCU, pubblico) | Edizioni, traduttore, classificazione Dewey | Interfaccia JSON non documentata; condizioni di riuso da verificare |
+| Catalogo internazionale | Open Library | Internet Archive | Opere, edizioni, argomenti; copia completa scaricabile ogni mese | Schede povere per i libri italiani |
+| Titoli simili, voti, tag | Hardcover (da misurare) | Piccola società autofinanziata | Circa 100 simili per libro, voto medio, tag | API in beta; codice non aperto |
+| Dove leggerlo | Apple Books | Apple | Ebook in vendita in Italia, prezzo, genere, descrizione | Usata solo per la disponibilità |
+
+Copertura misurata il 25/12/2026 su 60 miei libri votati scelti a caso, 35 dei quali con ISBN italiano:
+
+| Fonte | Trovati | Italiani | Note |
+| --- | --- | --- | --- |
+| SBN | 55 | 32 su 35 | 22 con Dewey |
+| Open Library | 44 | 21 su 35 | 24 con almeno 3 argomenti, 10 con almeno 20 voti |
+| Apple Books | 42 | 21 su 35 | Stesso autore e titolo simile; solo ebook in vendita |
+| Inventaire | 20 | 8 su 35 | Dati aperti CC0, solo ricerca per ISBN |
+
+Scartate o non utilizzabili:
+
+- **Goodreads** (Amazon): nessuna API, solo export manuale. I dataset accademici derivati sono riservati alla ricerca; goodbooks-10k contiene solo 197 dei miei 950 libri votati.
+- **StoryGraph**: indipendente, ma senza API e senza una data prevista.
+- **Readwise Books**: ha un'API e sincronizza gli scaffali di Goodreads, ma riguarda la propria libreria, non un catalogo con titoli simili.
+- **Google Books**: senza chiave risponde "troppe richieste"; non misurata.
+- **LibraryThing, Literal, TasteDive, aNobii**: documentazione non leggibile o prova non riuscita; non misurate.
+
+Se Hardcover non bastasse o chiudesse, i candidati si possono generare da autori, argomenti e classificazione dei cataloghi aperti, oppure farli proporre a un modello linguistico partendo dai libri amati e verificarli su SBN e Open Library.
 
 ## MLOL
 
@@ -46,7 +69,7 @@ Le risposte date nella webapp restano nei miei dati: Goodreads non permette di s
 ## Tappe
 
 1. **Import della libreria** (fatto).
-2. **Copertura di Hardcover**: collegare i miei libri per ISBN e titolo e misurare quanti hanno titoli simili e tag. Serve il token.
+2. **Copertura di Hardcover** sugli stessi 60 libri, poi su tutti: collegare i miei libri per ISBN e titolo e misurare quanti hanno titoli simili e tag. Serve il token.
 3. **Modello e verifica** sui voti tenuti da parte.
 4. **Interfaccia** in locale, poi online.
 5. **Aggiornamento notturno**.
