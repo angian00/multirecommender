@@ -42,7 +42,7 @@ La pagina `/serie` non è online: usa ricerche TMDB in tempo reale e resta sul P
 Questo progetto, `contenuti_firebase` e i prossimi (per esempio gli avvisi sugli sconti Amazon) hanno repository e sviluppo separati, ma la stessa infrastruttura gratuita:
 
 - un solo progetto Firebase, `contenuti-angian`, con piano Spark, che non prevede addebiti: oltre le soglie il servizio si ferma fino al giorno dopo;
-- un sito Hosting per ogni app, con il proprio indirizzo;
+- un sito Hosting per ogni app, con il proprio indirizzo. La pagina di ingresso comune è <https://contenuti-angian.web.app>, che nella sezione *Recommendation* rimanda a film e serie e, in futuro, ai libri;
 - in Firestore ogni app sta sotto `apps/<nome>`;
 - i lavori periodici girano su GitHub Actions. Le Cloud Functions richiedono il piano a consumo e non si usano.
 
@@ -52,12 +52,12 @@ Limite noto: gli orari di GitHub Actions sono indicativi (il primo aggiornamento
 
 ### Pubblicazione
 
-Il sito previsto è `cosa-guardo-angian` (`firebase.json`). Una volta sola:
+Il sito è <https://cosa-guardo-angian.web.app> (`firebase.json`), già creato e pubblicato. L'accesso funzionerà dopo questi passi, da fare una volta sola:
 
 1. rinnovare l'accesso: `firebase login --reauth`;
 2. nella console Firebase attivare Firestore (modalità produzione, in Europa) e l'accesso con Google in Authentication;
-3. creare il sito e aggiungere il suo indirizzo ai domini autorizzati di Authentication;
-4. creare un account di servizio con il solo ruolo *Cloud Datastore User* e mettere la chiave JSON nel secret `FIREBASE_SERVICE_ACCOUNT` di `multirecommender-data` (e, su una riga, nel `.env` locale);
+3. aggiungere l'indirizzo del sito ai domini autorizzati di Authentication;
+4. creare l'account di servizio `recommender-nightly`, l'identità con cui il job notturno legge e scrive in Firestore, con il solo ruolo *Cloud Datastore User* e mettere la chiave JSON nel secret `FIREBASE_SERVICE_ACCOUNT` di `multirecommender-data` (e, su una riga, nel `.env` locale);
 5. `firebase deploy --only hosting,firestore:rules`;
 6. aprire il sito ed entrare: la pagina mostra il codice dell'account, da autorizzare con `python3 -m pipeline.cloud authorize <codice>`;
 7. pubblicare i primi consigli con `python3 -m pipeline.cloud publish`.
