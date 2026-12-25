@@ -1,0 +1,25 @@
+{
+  "hosting": {
+    "site": "cosa-guardo-angian",
+    "public": "web",
+    "ignore": ["series.html", "backend-local.js", "**/.*"],
+    "rewrites": [{ "source": "/backend.js", "destination": "/backend-firebase.js" }],
+    "headers": [
+      {
+        "source": "**",
+        "headers": [
+          { "key": "Cache-Control", "value": "no-cache" },
+          { "key": "X-Content-Type-Options", "value": "nosniff" },
+          { "key": "X-Robots-Tag", "value": "noindex" }
+        ]
+      }
+    ]
+  },
+  "firestore": { "rules": "firestore.rules" },
+  "emulators": {
+    "auth": { "port": 9099 },
+    "firestore": { "port": 8080 },
+    "hosting": { "port": 5000 },
+    "ui": { "enabled": false }
+  }
+}

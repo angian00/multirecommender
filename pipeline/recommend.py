@@ -13,7 +13,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from pipeline import details as title_details
-from pipeline import data_sync, justwatch, store
+from pipeline import cloud, data_sync, justwatch, store
 from pipeline.taste import SHRINKAGE, TasteModel
 from pipeline.tmdb import TmdbClient, read_setting
 
@@ -133,11 +133,15 @@ def main() -> None:
     config = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
     client = TmdbClient(read_setting("TMDB_SESSION_ID"))
 
+    online = cloud.Firestore() if cloud.is_configured() and not args.offline else None
+    answered = []
     if args.offline:
         catalog = json.loads(CATALOG_FILE.read_text(encoding="utf-8"))
     else:
         if data_sync.is_configured():
             data_sync.run()
+        if online:
+            answered = cloud.apply_answers(online, client)
         sync_from_tmdb(client)
         print("Cataloghi dei servizi:")
         catalog = justwatch.fetch_catalog(config)
@@ -214,6 +218,9 @@ def main() -> None:
     if not args.offline and data_sync.is_configured():
         data_sync.run()
         data_sync.publish_recommendations()
+    if online:
+        cloud.publish(online)
+        cloud.remove_answers(online, answered)  # solo ora: se qualcosa fallisce prima, si riprova
 
 
 if __name__ == "__main__":

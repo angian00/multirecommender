@@ -1,0 +1,33 @@
+rules_version = '2';
+
+// Regole comuni a tutte le app del progetto Firebase: ogni app sta in /apps/<nome>.
+// Il proprietario è indicato in /config/access, che si scrive solo con le credenziali di servizio.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner() {
+      return request.auth != null
+        && request.auth.uid == get(/databases/$(database)/documents/config/access).data.owner;
+    }
+
+    match /apps/{app}/published/{document} {
+      allow read: if isOwner();
+    }
+
+    match /apps/recommender/answers/{document} {
+      allow read, delete: if isOwner();
+      allow create, update: if isOwner() && isAnswer(request.resource.data);
+
+      function isAnswer(answer) {
+        return answer.keys().hasOnly(['key', 'status', 'rating', 'at'])
+          && answer.keys().hasAll(['key', 'status', 'rating', 'at'])
+          && answer.key.matches('(movie|tv):[1-9][0-9]*')
+          && document == answer.key.replace(':', '_')
+          && answer.status in ['rated', 'seen', 'abandoned', 'watching', 'watchlist', 'dismissed']
+          && (answer.rating == null || (answer.rating is int && answer.rating >= 1 && answer.rating <= 10
+            && answer.status in ['rated', 'abandoned', 'watching']))
+          && (answer.status != 'rated' || answer.rating != null)
+          && answer.at == request.time;
+      }
+    }
+  }
+}

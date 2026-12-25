@@ -18,6 +18,10 @@ data/review_lists.json
 data/recommendations.json
 data/cache/
 
+# Firebase
+.firebase/
+*-debug.log
+
 # Python
 __pycache__/
 .venv/
