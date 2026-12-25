@@ -8,7 +8,6 @@ locale, e in quel caso si entra solo dal link con il codice di accesso.
 """
 
 import argparse
-import datetime
 import json
 import secrets
 import sys
@@ -20,35 +19,29 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from pipeline import data_sync, store
+from pipeline.answers import STATUSES, AnswerBook, ReviewError
 from pipeline.series_candidates import SIMILAR_MIN_RATING, Candidates
 from pipeline.tmdb import TmdbClient, read_setting
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 PAGES = {"/": "index.html", "/serie": "series.html"}
+BACKEND = "/backend.js"
 KEY_FILE = store.DATA_DIR / "cache" / "lan_key"
 KEY_COOKIE = "review_key"
-# "watching" = in corso di visione, "dismissed" = non mi interessa: non riproporre.
 SYNC_DELAY_SECONDS = 30  # dopo l'ultima risposta, per non sincronizzare a ogni clic
-STATUSES = ("rated", "seen", "abandoned", "watching", "unseen", "watchlist", "dismissed")
-RATEABLE = ("rated", "abandoned", "watching")
 STILL_RECOMMENDED = ("unseen", "watchlist")
-
-
-class ReviewError(Exception):
-    """Richiesta non valida, con un messaggio da mostrare nella pagina."""
 
 
 class ReviewSession:
     def __init__(self, client: TmdbClient, account_id: int, candidates: Candidates):
-        self._client, self._account_id, self._candidates = client, account_id, candidates
+        self._client, self._candidates = client, candidates
+        self._book = AnswerBook(client, account_id)
         self._lock = threading.Lock()
-        self._history: list[tuple[str, dict]] = []
         self._sync_timer: threading.Timer | None = None
         self._load()
 
     def _load(self) -> None:
-        self._data = {name: store.load(name) for name in ("reviews", "ratings", "watchlist")}
-        self._titles = store.load("titles")
+        self._book.load()
         self._recommendations = store.load("recommendations")
         self._recommended = {item["key"]: item for item in self._recommendations.get("items", [])}
 
@@ -73,73 +66,14 @@ class ReviewSession:
     def _item(self, key: str) -> dict | None:
         return self._candidates.items.get(key) or self._recommended.get(key)
 
-    def _state(self, key: str) -> dict:
-        return {name: records.get(key) for name, records in self._data.items()}
-
-    def _apply(self, key: str, target: dict) -> None:
-        """Porta TMDB e poi i file locali allo stato richiesto."""
-        current = self._state(key)
-        if target["ratings"] != current["ratings"]:
-            if target["ratings"]:
-                self._client.rate(key, target["ratings"]["rating"])
-            else:
-                self._client.delete_rating(key)
-        # Votare un titolo può toglierlo dalla watchlist su TMDB: lo stato va riscritto dopo il voto.
-        if target["watchlist"] != current["watchlist"]:
-            self._client.set_watchlist(self._account_id, key, target["watchlist"] is not None)
-        for name, record in target.items():
-            if record == current[name]:
-                continue
-            if record is None:
-                del self._data[name][key]
-            else:
-                self._data[name][key] = record
-            store.save(name, self._data[name], allow_shrink=record is None)
-        self._schedule_sync()
-
-    def _save_title(self, key: str) -> None:
-        if key not in self._titles:
-            item = self._item(key)
-            media_type, tmdb_id = key.split(":")
-            language = item.get("original_language") or item.get("language")
-            self._titles[key] = {
-                "type": media_type, "tmdb_id": int(tmdb_id), "imdb_id": None,
-                "title": item["title"], "original_title": item["original_title"],
-                "original_language": language, "year": item["year"],
-            }
-            store.save("titles", self._titles)
-
     def answer(self, key: str, status: str, rating: int | None) -> None:
-        if not self._item(key) or status not in STATUSES:
-            raise ReviewError("Titolo o risposta sconosciuta")
-        # Una serie abbandonata o in corso può avere un voto; per gli altri stati il voto non ha senso.
-        if status == "rated" or (status in RATEABLE and rating is not None):
-            has_rating = True
-        elif rating is None:
-            has_rating = False
-        else:
-            raise ReviewError("Questa risposta non prevede un voto")
-        if has_rating and (type(rating) is not int or not 1 <= rating <= 10):
-            raise ReviewError("Il voto deve essere un numero intero da 1 a 10")
+        item = self._item(key)
+        if not item:
+            raise ReviewError("Titolo sconosciuto")
         with self._lock:
-            current = self._state(key)
-            if current["ratings"] and not current["reviews"] and not has_rating:
-                raise ReviewError("Questo titolo ha già un voto: puoi cambiarlo, non toglierlo")
-            today = datetime.date.today().isoformat()
-            rating_record = None
-            if has_rating:
-                rating_record = {"rating": rating, "date": today, "source": "tmdb"}
-                if current["ratings"] and current["ratings"]["rating"] == rating:
-                    rating_record = current["ratings"]  # stesso voto: conserva la data originale
-            target = {
-                "reviews": {"status": status, "date": today},
-                "ratings": rating_record,
-                "watchlist": (current["watchlist"] or {"date": today, "source": "tmdb"}) if status == "watchlist" else None,
-            }
-            self._save_title(key)
-            self._apply(key, target)
-            self._history.append((key, current))
-            if key.startswith("tv:") and has_rating and rating >= SIMILAR_MIN_RATING:
+            self._book.answer(key, status, rating, item)
+            self._schedule_sync()
+            if key.startswith("tv:") and rating is not None and rating >= SIMILAR_MIN_RATING:
                 try:
                     self._candidates.add_similar(key, rating)
                     self._candidates.save()
@@ -148,33 +82,30 @@ class ReviewSession:
 
     def undo(self) -> dict:
         with self._lock:
-            if not self._history:
-                raise ReviewError("Nessuna risposta da annullare")
-            key, previous = self._history[-1]
-            self._apply(key, previous)
-            self._history.pop()
+            key = self._book.undo()
+            self._schedule_sync()
             return self._describe(self._item(key))
 
     def _describe(self, item: dict) -> dict:
         key = item["key"]
-        review, rating = self._data["reviews"].get(key), self._data["ratings"].get(key)
-        status = review["status"] if review else "rated" if rating else "watchlist" if key in self._data["watchlist"] else None
-        reasons = [self._titles[k]["title"] for k in self._candidates.reasons(key) if k in self._titles]
+        review, rating = self._book.data["reviews"].get(key), self._book.data["ratings"].get(key)
+        status = review["status"] if review else "rated" if rating else "watchlist" if key in self._book.data["watchlist"] else None
+        reasons = [self._book.titles[k]["title"] for k in self._candidates.reasons(key) if k in self._book.titles]
         return {**item, "status": status, "rating": rating and rating["rating"], "similar_to": reasons[:3]}
 
     def queue(self, limit: int = 30) -> dict:
         with self._lock:
-            excluded = self._data["ratings"].keys() | self._data["watchlist"].keys()
-            ranked = self._candidates.ranked(self._data["reviews"], excluded)
+            excluded = self._book.data["ratings"].keys() | self._book.data["watchlist"].keys()
+            ranked = self._candidates.ranked(self._book.data["reviews"], excluded)
             counts = {status: 0 for status in STATUSES}
-            for review in self._data["reviews"].values():
+            for review in self._book.data["reviews"].values():
                 counts[review["status"]] += 1
             return {"items": [self._describe(i) for i in ranked[:limit]], "remaining": len(ranked), "counts": counts}
 
     def recommendations(self) -> dict:
         """Le raccomandazioni calcolate, senza i titoli registrati nel frattempo."""
         with self._lock:
-            reviews, ratings, watchlist = self._data["reviews"], self._data["ratings"], self._data["watchlist"]
+            reviews, ratings, watchlist = self._book.data["reviews"], self._book.data["ratings"], self._book.data["watchlist"]
             items = [
                 {**item, "in_watchlist": key in watchlist}
                 for key, item in self._recommended.items()
@@ -247,6 +178,8 @@ def make_handler(session: ReviewSession, port: int, access_key: str | None = Non
                 return
             if url.path in PAGES:
                 self._send(200, (WEB_DIR / PAGES[url.path]).read_bytes(), "text/html; charset=utf-8")
+            elif url.path == BACKEND:
+                self._send(200, (WEB_DIR / "backend-local.js").read_bytes(), "text/javascript; charset=utf-8")
             elif url.path == "/api/queue":
                 self._json(session.queue)
             elif url.path == "/api/recommendations":

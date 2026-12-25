@@ -8,7 +8,8 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from pipeline import data_sync, store, sync_review_lists
-from pipeline.app_server import ReviewError, ReviewSession, make_handler
+from pipeline.answers import ReviewError
+from pipeline.app_server import ReviewSession, make_handler
 from pipeline.series_candidates import Candidates
 
 

@@ -55,7 +55,7 @@
 <main>
   <header>
     <h1>Cosa guardo stasera</h1>
-    <a href="/serie">Registra le serie già viste</a>
+    <a id="series-link" href="/serie" hidden>Registra le serie già viste</a>
   </header>
   <div class="filters">
     <div class="group" id="views" role="group" aria-label="Elenco"></div>
@@ -70,7 +70,9 @@
 </main>
 <dialog id="dialog" aria-labelledby="detail-title"><button id="close">Chiudi</button><div class="detail" id="detail"></div></dialog>
 <div id="toast" role="status" hidden><span></span><button>Annulla</button></div>
-<script>
+<script type="module">
+import { api, start, HAS_SERIES_PAGE } from "/backend.js";
+
 const $ = id => document.getElementById(id);
 const PAGE_SIZE = 48;
 const CONFIDENCE = { verified: "audio originale e sottotitoli confermati", probable: "versione originale probabile", unverified: "lingua da verificare" };
@@ -85,15 +87,6 @@ function make(tag, properties = {}, ...children) {
   const element = Object.assign(document.createElement(tag), properties);
   element.append(...children.filter(child => child !== null && child !== undefined));
   return element;
-}
-async function api(path, body) {
-  const options = body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
-  let response;
-  try { response = await fetch(path, options); } catch { throw new Error("Il programma sul PC non risponde: è ancora attivo?"); }
-  if (response.status === 403) throw new Error("Accesso scaduto: riapri il link completo con il codice");
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error);
-  return result;
 }
 const poster = (item, size) => {
   const image = make("img", { className: "poster", alt: "", loading: "lazy" });
@@ -232,11 +225,13 @@ $("more").onclick = () => { limit += PAGE_SIZE; render(); };
 $("close").onclick = () => $("dialog").close();
 $("dialog").onclick = event => { if (event.target === $("dialog")) $("dialog").close(); };
 
-api("/api/recommendations").then(result => {
+$("series-link").hidden = !HAS_SERIES_PAGE;
+start(async () => {
+  const result = await api("/api/recommendations");
   data = { ...result, services: result.services || [] };
   if (filters.service !== "all" && !data.services.includes(filters.service)) filters.service = "all";
   render();
-  if (!data.items.length) $("list").replaceChildren(make("p", { textContent: "Non ci sono ancora consigli: esegui python3 -m pipeline.recommend sul PC." }));
+  if (!data.items.length) $("list").replaceChildren(make("p", { textContent: "Non ci sono ancora consigli: compariranno dopo il prossimo aggiornamento." }));
 }).catch(error => { $("status").textContent = error.message; });
 </script>
 </body>
