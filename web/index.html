@@ -14,8 +14,9 @@
   header { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: baseline; justify-content: space-between; margin-bottom: 16px; }
   h1 { font-size: 1.5rem; margin: 0; } h2 { font-size: 1.05rem; line-height: 1.25; margin: 0; } h3 { font-size: 1.5rem; line-height: 1.2; margin: 0; text-wrap: balance; }
   p { margin: 0; } a { color: var(--accent); }
-  button, select, .button { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; min-height: 44px; cursor: pointer; }
+  button, select, input[type=search], .button { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; min-height: 44px; cursor: pointer; }
   .button { display: inline-flex; align-items: center; text-decoration: none; background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+  input[type=search] { cursor: text; width: 220px; }
   button[aria-pressed=true] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
   :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
   .filters { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 14px; }
@@ -62,7 +63,9 @@
     <div class="group" id="types" role="group" aria-label="Tipo"></div>
     <div class="group" id="services" role="group" aria-label="Servizio"></div>
     <select id="genre" aria-label="Genere"></select>
-    <label class="check"><input type="checkbox" id="unverified">Mostra anche lingua da verificare</label>
+    <input type="search" id="search" placeholder="Cerca un titolo" aria-label="Cerca un titolo">
+    <select id="sort" aria-label="Ordine" hidden><option value="date">Votati di recente</option><option value="rating">Voto più alto</option></select>
+    <label class="check" id="unverified-label"><input type="checkbox" id="unverified">Mostra anche lingua da verificare</label>
   </div>
   <p id="status" class="muted small" aria-live="polite">Carico i consigli…</p>
   <section id="list" aria-label="Titoli"></section>
@@ -79,9 +82,9 @@ const CONFIDENCE = { verified: "audio originale e sottotitoli confermati", proba
 // Su iPad e telefoni (Safari su iPad si dichiara un Mac) i link devono aprire l'app del servizio.
 const HAS_APPS = /iPad|iPhone|Android/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const languages = new Intl.DisplayNames("it", { type: "language" });
-const filters = { view: "all", type: "all", service: "all", genre: "", unverified: false };
+const filters = { view: "all", type: "all", service: "all", genre: "", unverified: false, sort: "date" };
 try { Object.assign(filters, JSON.parse(localStorage.getItem("filters"))); } catch {}
-let data = { items: [], services: [] }, limit = PAGE_SIZE, toastTimer;
+let data = { items: [], services: [] }, seen = null, search = "", limit = PAGE_SIZE, toastTimer;
 
 function make(tag, properties = {}, ...children) {
   const element = Object.assign(document.createElement(tag), properties);
@@ -97,14 +100,24 @@ const languageName = code => { if (code === "cn") return "cantonese"; if (code =
 const score = value => value.toLocaleString("it", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const usable = item => item.offers.filter(offer => filters.unverified || offer.confidence !== "unverified");
 // Con un servizio selezionato conta la lingua su quel servizio, non su un altro.
+const isSeenView = () => filters.view === "seen";
+const plain = text => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+const found = item => !search || plain(item.title).includes(search) || plain(item.original_title).includes(search);
+const tmdbUrl = item => `https://www.themoviedb.org/${item.key.replace(":", "/")}?language=it-IT`;
 const shownOffers = item => usable(item).filter(offer => filters.service === "all" || offer.service === filters.service);
 
 function matching(ignoreGenre) {
-  return data.items.filter(item =>
-    (filters.view === "all" || item.in_watchlist) &&
+  const seenView = isSeenView();
+  const items = (seenView ? seen ?? [] : data.items).filter(item =>
+    found(item) &&
+    (filters.view !== "watchlist" || item.in_watchlist) &&
     (filters.type === "all" || item.type === filters.type) &&
     (ignoreGenre || !filters.genre || item.genres.includes(filters.genre)) &&
-    shownOffers(item).length);
+    // Un titolo già visto si mostra anche se oggi non è su nessun servizio.
+    (seenView ? filters.service === "all" || item.offers.some(offer => offer.service === filters.service) : shownOffers(item).length));
+  if (!seenView) return items;
+  const byDate = (a, b) => b.date.localeCompare(a.date);
+  return items.sort(filters.sort === "rating" ? (a, b) => (b.rating ?? 0) - (a.rating ?? 0) || byDate(a, b) : byDate);
 }
 
 function toggles(container, name, options) {
@@ -120,7 +133,17 @@ function update(changes) {
   try { localStorage.setItem("filters", JSON.stringify(filters)); } catch {}
   limit = PAGE_SIZE;
   render();
+  if (isSeenView() && !seen) loadSeen();
 }
+
+async function loadSeen() {
+  try { seen = (await api("/api/seen")).items; render(); }
+  catch (error) { $("status").textContent = error.message; }
+}
+
+const STATUS_LABELS = { rated: "", seen: "visto, senza voto", watching: "in corso", abandoned: "abbandonata" };
+const verdict = item => [item.rating ? `Il tuo voto ${item.rating}` : "", STATUS_LABELS[item.status]].filter(Boolean).join(" · ");
+const seenOn = item => new Date(item.date).toLocaleDateString("it", { dateStyle: "long" });
 
 function card(item) {
   const facts = [item.year, item.type === "tv" ? "serie" : null, item.genres.slice(0, 2).join(", ")];
@@ -129,15 +152,18 @@ function card(item) {
     make("div", {},
       make("h2", { textContent: item.title }),
       make("p", { className: "muted small", textContent: facts.filter(Boolean).join(" · ") }),
-      make("p", { className: "small score", textContent: `Voto previsto ${score(item.score)}` }),
-      item.reasons.length ? make("p", { className: "small reason", textContent: item.reasons[0] }) : null,
-      make("p", { className: "where", textContent: shownOffers(item).map(offer => offer.service).join(", ") + (item.in_watchlist ? " · in watchlist" : "") })));
+      make("p", { className: "small score", textContent: item.status ? verdict(item) : `Voto previsto ${score(item.score)}` }),
+      !item.status && item.reasons.length ? make("p", { className: "small reason", textContent: item.reasons[0] }) : null,
+      make("p", { className: "where", textContent: (item.status ? item.offers : shownOffers(item)).map(offer => offer.service).join(", ") + (item.in_watchlist && !item.status ? " · in watchlist" : "") })));
 }
 
 function render() {
-  toggles($("views"), "view", [["all", "Consigliati"], ["watchlist", "La mia watchlist"]]);
+  toggles($("views"), "view", [["all", "Consigliati"], ["watchlist", "La mia watchlist"], ["seen", "Già visti"]]);
   toggles($("types"), "type", [["all", "Tutti"], ["movie", "Film"], ["tv", "Serie"]]);
   toggles($("services"), "service", [["all", "Tutti i servizi"], ...data.services.map(name => [name, name])]);
+  $("unverified-label").hidden = isSeenView();
+  $("sort").hidden = !isSeenView();
+  $("sort").value = filters.sort;
   $("unverified").checked = filters.unverified;
   const genres = new Set(matching(true).flatMap(item => item.genres));
   if (filters.genre) genres.add(filters.genre);
@@ -147,11 +173,17 @@ function render() {
 
   const items = matching();
   const updated = data.generated ? `aggiornato il ${new Date(data.generated).toLocaleString("it", { dateStyle: "long", timeStyle: "short" })}` : "";
-  const count = filters.view === "watchlist" ? `${items.length} dei ${data.watchlist_total} titoli in watchlist sono disponibili con questi filtri` : `${items.length} titoli`;
+  if (isSeenView() && !seen) {
+    $("status").textContent = "Carico i titoli già visti…";
+    $("list").replaceChildren();
+    $("more").hidden = true;
+    return;
+  }
+  const count = filters.view === "watchlist" ? `${items.length} dei ${data.watchlist_total} titoli in watchlist sono disponibili con questi filtri` : `${items.length} titoli${isSeenView() ? " già visti" : ""}`;
   $("status").textContent = [count, updated].filter(Boolean).join(" · ");
   $("list").replaceChildren(...items.slice(0, limit).map(card));
   if (!items.length) {
-    const hint = filters.unverified ? "Prova a togliere un filtro." : "Prova a togliere un filtro o a includere i titoli con lingua da verificare.";
+    const hint = filters.unverified || isSeenView() ? "Prova a togliere un filtro." : "Prova a togliere un filtro o a includere i titoli con lingua da verificare.";
     $("list").append(make("p", { textContent: `Nessun titolo con questi filtri. ${hint}` }));
   }
   $("more").hidden = items.length <= limit;
@@ -164,26 +196,28 @@ function openDetail(item) {
     item.seasons ? `${item.seasons} ${item.seasons === 1 ? "stagione" : "stagioni"}` : null];
   const state = make("select", { ariaLabel: "Stato di visione" },
     ...[["rated", "Finita"], ["watching", "In corso"], ["abandoned", "Abbandonata"]].map(([value, label]) => make("option", { value, textContent: label })));
+  state.value = item.status && item.status !== "seen" ? item.status : "rated";
   const status = () => isSeries ? state.value : "rated";
   const ratings = make("div", { className: "ratings" }, ...Array.from({ length: 10 }, (_, index) =>
-    make("button", { textContent: index + 1, onclick: () => answer(item, status(), index + 1) })));
+    make("button", { textContent: index + 1, ariaPressed: item.rating === index + 1, onclick: () => answer(item, status(), index + 1) })));
   const seenLabel = isSeries ? "Vista" : "Visto";
   $("detail").replaceChildren(
     poster(item, "w342"),
     make("div", {},
       make("h3", { id: "detail-title", textContent: item.title }),
       make("p", { className: "muted", textContent: facts.filter(Boolean).join(" · ") }),
-      make("p", { textContent: `Voto previsto ${score(item.score)}${item.imdb_score ? ` · IMDb ${score(item.imdb_score)}` : ""}` }),
+      make("p", { textContent: [item.status ? `${verdict(item)} · ${seenOn(item)}` : `Voto previsto ${score(item.score)}`, item.imdb_score ? `IMDb ${score(item.imdb_score)}` : ""].filter(Boolean).join(" · ") }),
       ...item.offers.map(offer => make("div", { className: "offers" },
         make("a", { className: "button", href: HAS_APPS ? offer.app_url : offer.url, target: "_blank", rel: "noreferrer", textContent: `Apri su ${offer.service}` }),
         make("span", { className: "small muted", textContent: CONFIDENCE[offer.confidence] }))),
-      item.reasons.length ? make("ul", {}, ...item.reasons.map(reason => make("li", { textContent: reason }))) : null,
+      make("p", {}, make("a", { href: tmdbUrl(item), target: "_blank", rel: "noreferrer", textContent: "Scheda su TMDB" })),
+      !item.status && item.reasons.length ? make("ul", {}, ...item.reasons.map(reason => make("li", { textContent: reason }))) : null,
       make("p", { textContent: item.overview }),
       make("p", { className: "small muted", textContent: [item.makers.length ? `Di ${item.makers.join(", ")}` : "", item.cast.length ? `Con ${item.cast.join(", ")}` : ""].filter(Boolean).join(". ") }),
       make("div", { className: "actions" },
-        make("div", { className: "group", style: "align-items:center" }, make("span", { textContent: `${seenLabel}? Dai un voto` }), isSeries ? state : null),
+        make("div", { className: "group", style: "align-items:center" }, make("span", { textContent: item.rating ? "Cambia voto" : `${seenLabel}? Dai un voto` }), isSeries ? state : null),
         ratings,
-        make("div", { className: "group" },
+        item.rating ? null : make("div", { className: "group" },
           make("button", { textContent: "Senza voto", onclick: () => answer(item, status() === "rated" ? "seen" : status()) }),
           item.in_watchlist ? null : make("button", { textContent: "Da vedere", onclick: () => answer(item, "watchlist") }),
           make("button", { textContent: "Non mi interessa", onclick: () => answer(item, "dismissed") })))));
@@ -205,7 +239,7 @@ let sending = false;
 async function send(action) {
   if (sending) return;
   sending = true;
-  try { await action(); data = await api("/api/recommendations"); render(); }
+  try { await action(); data = await api("/api/recommendations"); if (seen) seen = (await api("/api/seen")).items; render(); }
   catch (error) { $("dialog").close(); toast(error.message); }
   finally { sending = false; }
 }
@@ -220,6 +254,8 @@ function answer(item, status, rating) {
 }
 
 $("genre").onchange = event => update({ genre: event.target.value });
+$("search").oninput = event => { search = plain(event.target.value.trim()); limit = PAGE_SIZE; render(); };
+$("sort").onchange = event => update({ sort: event.target.value });
 $("unverified").onchange = event => update({ unverified: event.target.checked });
 $("more").onclick = () => { limit += PAGE_SIZE; render(); };
 $("close").onclick = () => $("dialog").close();
@@ -231,6 +267,7 @@ start(async () => {
   data = { ...result, services: result.services || [] };
   if (filters.service !== "all" && !data.services.includes(filters.service)) filters.service = "all";
   render();
+  if (isSeenView()) return loadSeen();
   if (!data.items.length) $("list").replaceChildren(make("p", { textContent: "Non ci sono ancora consigli: compariranno dopo il prossimo aggiornamento." }));
 }).catch(error => { $("status").textContent = error.message; });
 </script>

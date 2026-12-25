@@ -87,20 +87,27 @@ def publish(firestore: Firestore) -> None:
     if not recommendations.get("items"):
         raise SystemExit("Nessun consiglio da pubblicare")
     payload = {
-        **recommendations,
+        **{name: value for name, value in recommendations.items() if name != "seen"},
         "items": [{**item, "in_watchlist": item["key"] in watchlist} for item in recommendations["items"]],
         "watchlist_total": len(watchlist.keys() - ratings.keys()),
     }
+    seen = recommendations.get("seen", [])
+    publish_parts(firestore, "published", payload)
+    publish_parts(firestore, "seen", {"items": seen})  # a parte: la pagina lo scarica solo quando serve
+    print(f"Pubblicati {len(payload['items'])} consigli e {len(seen)} titoli visti nella versione online")
+
+
+def publish_parts(firestore: Firestore, collection: str, payload: dict) -> None:
+    """Sostituisce una raccolta con un JSON diviso in documenti, tutto insieme o niente."""
     text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     parts = [text[start : start + PART_SIZE] for start in range(0, len(text), PART_SIZE)]
     writes = [
-        firestore.write(f"{ROOT}/published/part-{index:02}", {"index": {"integerValue": index}, "text": {"stringValue": part}})
+        firestore.write(f"{ROOT}/{collection}/part-{index:02}", {"index": {"integerValue": index}, "text": {"stringValue": part}})
         for index, part in enumerate(parts)
     ]
     written = {write["update"]["name"] for write in writes}
-    old = {document["name"] for document in firestore.read_all(f"{ROOT}/published")}
+    old = {document["name"] for document in firestore.read_all(f"{ROOT}/{collection}")}
     firestore.commit(writes + [{"delete": name} for name in sorted(old - written)])
-    print(f"Pubblicati {len(payload['items'])} consigli nella versione online")
 
 
 def apply_answers(firestore: Firestore, client: TmdbClient) -> list[dict]:
@@ -109,7 +116,8 @@ def apply_answers(firestore: Firestore, client: TmdbClient) -> list[dict]:
     if not documents:
         return []
     book = AnswerBook(client, client.account()["id"])
-    items = {item["key"]: item for item in store.load("recommendations").get("items", [])}
+    recommendations = store.load("recommendations")
+    items = {item["key"]: item for name in ("seen", "items") for item in recommendations.get(name, [])}
     processed = []
     for document in documents:
         fields = document["fields"]

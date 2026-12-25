@@ -27,7 +27,7 @@ GitHub Actions fa i calcoli, Firebase ospita la webapp, TMDB conserva voti e wat
 
 Le pagine sono le stesse in locale e online: cambia solo `/backend.js`, che in locale è `web/backend-local.js` (parla con `pipeline/app_server.py`) e online `web/backend-firebase.js` (parla con Firestore).
 
-1. Il job notturno pubblica i consigli in Firestore (`pipeline/cloud.py`).
+1. Il job notturno pubblica in Firestore i consigli e, a parte, i titoli già visti, che la pagina scarica solo quando servono (`pipeline/cloud.py`).
 2. Le risposte date online restano in Firestore e hanno effetto subito sull'elenco mostrato.
 3. All'aggiornamento successivo il job le registra su TMDB e nei dati, ricalcola i consigli e poi ritira le risposte registrate. Se qualcosa si interrompe prima, le risposte restano e si riprova; quelle cambiate durante il calcolo valgono per il giro dopo.
 
@@ -148,13 +148,12 @@ Il criterio (candidati, filtri, modello dei gusti, ordine, spiegazioni) e la sua
 Pagine HTML e JavaScript senza build, in `web/`:
 
 - **Cosa guardo stasera** (`/`): consigliati e watchlist disponibile, con filtri per tipo, servizio, genere e certezza della lingua. Da ogni scheda si apre il titolo sul servizio e si registra una risposta.
+- Nella stessa pagina, **Già visti**: tutti i titoli votati o visti, con ricerca, ordine per data o voto, voto modificabile e servizi su cui sono disponibili oggi. Ogni scheda rimanda a TMDB.
 - **L'hai vista?** (`/serie`, solo in locale): recupero delle serie già viste.
 
 Stati previsti: finita, in corso o abbandonata (con o senza voto), da vedere, non mi interessa. TMDB conserva voti e watchlist; vista senza voto, abbandonata e in corso vanno in tre liste private.
 
 Per la rete locale: `python3 -m pipeline.app_server --lan --port 4173`, con accesso tramite codice nel link.
-
-Da fare: la pagina con lo storico.
 
 ## Risultati dello spike su JustWatch (24/12/2026)
 

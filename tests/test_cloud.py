@@ -28,7 +28,7 @@ class CloudTest(unittest.TestCase):
         target.start()
         self.addCleanup(target.stop)
         store.save("watchlist", {"movie:2": {"date": "2026-01-01", "source": "tmdb"}})
-        store.save("recommendations", {"generated": "x", "services": [], "items": [
+        store.save("recommendations", {"generated": "x", "services": [], "seen": [], "items": [
             {"key": "movie:1", "title": "È già ieri", "original_title": "One", "language": "en", "year": 2000},
             {"key": "movie:2", "title": "Due", "original_title": "Two", "language": "en", "year": 2001},
         ]})
@@ -41,12 +41,14 @@ class CloudTest(unittest.TestCase):
         self.firestore.read_all.return_value = [{"name": f"{cloud.ROOT}/published/part-{n:02}"} for n in (0, 99)]
         with patch.object(cloud, "PART_SIZE", 50):
             cloud.publish(self.firestore)
-        writes = self.firestore.commit.call_args.args[0]
+        writes, seen_writes = (call.args[0] for call in self.firestore.commit.call_args_list)
         parts = [write["update"]["fields"] for write in writes if "update" in write]
         payload = json.loads("".join(part["text"]["stringValue"] for part in parts))
         self.assertEqual([part["index"]["integerValue"] for part in parts], list(range(len(parts))))
         self.assertEqual([item["in_watchlist"] for item in payload["items"]], [False, True])
         self.assertEqual(payload["watchlist_total"], 1)
+        self.assertNotIn("seen", payload)
+        self.assertIn("/seen/", seen_writes[0]["update"]["name"])
         self.assertEqual([w["delete"] for w in writes if "delete" in w], [f"{cloud.ROOT}/published/part-99"])
 
     def test_answers_are_recorded_in_order_and_invalid_ones_discarded(self):

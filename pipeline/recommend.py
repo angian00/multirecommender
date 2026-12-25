@@ -14,6 +14,7 @@ from pathlib import Path
 
 from pipeline import details as title_details
 from pipeline import cloud, data_sync, justwatch, store
+from pipeline.answers import seen_state
 from pipeline.taste import SHRINKAGE, TasteModel
 from pipeline.tmdb import TmdbClient, read_setting
 
@@ -31,6 +32,7 @@ MIN_PERSON_AVERAGE = 7.5
 # Codici con cui JustWatch può indicare la stessa lingua di TMDB.
 LANGUAGE_ALIASES = {"cn": {"yue", "zh", "cn"}, "zh": {"zh", "cmn"}, "no": {"no", "nb", "nn"}, "sh": {"sh", "sr", "hr", "bs"}}
 NO_LANGUAGE = "xx"
+CARD_FIELDS = ("title", "original_title", "language", "year", "genres", "makers", "runtime", "seasons", "poster", "overview")
 CONFIDENCE_ORDER = ("verified", "probable", "unverified")
 
 
@@ -126,6 +128,50 @@ def pick(items: list[dict], watchlist: dict) -> list[dict]:
     return kept
 
 
+def available_offers(config: dict, key: str, title: dict, info: dict) -> list[dict]:
+    """Le offerte incluse nei miei servizi e in una lingua adatta, dalla più certa."""
+    offers = []
+    for service in config["services"]:
+        if not justwatch.is_included(service, key.split(":")[0]):
+            continue
+        offer = title["offers"].get(str(service["id"]))
+        confidence = offer and language_confidence(
+            info["language"], offer, service["default_confidence"], config["subtitle_languages"]
+        )
+        if confidence:
+            offers.append({
+                "service": service["name"],
+                "url": offer["url"],
+                "app_url": justwatch.app_url(offer["url"]),
+                "confidence": confidence,
+            })
+    return sorted(offers, key=lambda offer: CONFIDENCE_ORDER.index(offer["confidence"]))
+
+
+def card(key: str, info: dict, title: dict | None, offers: list[dict]) -> dict:
+    """I dati di un titolo mostrati nella webapp."""
+    return {
+        "key": key,
+        "type": key.split(":")[0],
+        **{field: info[field] for field in CARD_FIELDS},
+        "cast": info["cast"][:4],
+        "imdb_score": title and title["imdb_score"],
+        "offers": offers,
+    }
+
+
+def seen_titles(ratings: dict, reviews: dict, details: dict, catalog: dict, config: dict) -> list[dict]:
+    """Le schede dei titoli votati o visti, anche se non più disponibili sui miei servizi."""
+    items = []
+    for key in sorted(details.keys() & (ratings.keys() | reviews.keys())):
+        view = seen_state(key, ratings, reviews)
+        if view:
+            title = catalog.get(key)
+            offers = available_offers(config, key, title, details[key]) if title else []
+            items.append({**card(key, details[key], title, offers), **view})
+    return items
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Calcola le raccomandazioni")
     parser.add_argument("--offline", action="store_true", help="riusa catalogo, voti e watchlist già scaricati")
@@ -170,25 +216,10 @@ def main() -> None:
         info, title = details[key], catalog[key]
         if info["runtime"] is not None and 0 < info["runtime"] < MIN_MOVIE_MINUTES:
             continue
-        offers = []
-        for service in config["services"]:
-            if not justwatch.is_included(service, key.split(":")[0]):
-                continue
-            offer = title["offers"].get(str(service["id"]))
-            confidence = offer and language_confidence(
-                info["language"], offer, service["default_confidence"], config["subtitle_languages"]
-            )
-            if confidence:
-                offers.append({
-                    "service": service["name"],
-                    "url": offer["url"],
-                    "app_url": justwatch.app_url(offer["url"]),
-                    "confidence": confidence,
-                })
+        offers = available_offers(config, key, title, info)
         if not offers:
             discarded += 1
             continue
-        offers.sort(key=lambda offer: CONFIDENCE_ORDER.index(offer["confidence"]))
         score = model.predict(key, info)
         rank = score
         if interest and key.startswith("tv:"):
@@ -196,25 +227,20 @@ def main() -> None:
             genres = genre_reason(info, interest.effects, 0.03, "Un genere di serie che guardi spesso")
         else:
             genres = genre_reason(info, model.effects, 0.03, "Un genere a cui dai voti alti")
-        fields = ("title", "original_title", "language", "year", "genres", "makers", "runtime", "seasons", "poster", "overview")
         items.append({
-            "key": key,
-            "type": key.split(":")[0],
-            **{field: info[field] for field in fields},
-            "cast": info["cast"][:4],
-            "imdb_score": title["imdb_score"],
+            **card(key, info, title, offers),
             "score": round(min(score, 10), 2),
             "rank": round(rank, 3),
-            "offers": offers,
             "reasons": reasons.explain(key, info) + genres,
         })
     if not items:
         raise SystemExit("Nessuna raccomandazione: tengo quelle precedenti")
     kept = pick(items, watchlist)
+    seen = seen_titles(ratings, reviews, details, catalog, config)
     generated = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="minutes")
-    store.save("recommendations", {"generated": generated, "services": [s["name"] for s in config["services"]], "items": kept})
+    store.save("recommendations", {"generated": generated, "services": [s["name"] for s in config["services"]], "items": kept, "seen": seen})
     print(f"Scartati (lingua non adatta o non inclusi nel mio abbonamento): {discarded}")
-    print(f"Raccomandazioni salvate: {len(kept)} su {len(items)} titoli validi")
+    print(f"Raccomandazioni salvate: {len(kept)} su {len(items)} titoli validi; già visti: {len(seen)}")
     if not args.offline and data_sync.is_configured():
         data_sync.run()
         data_sync.publish_recommendations()

@@ -8,6 +8,7 @@ export const HAS_SERIES_PAGE = false;
 const ROOT = "apps/recommender";
 const WRITE_TIMEOUT = 10000;
 const STILL_RECOMMENDED = ["unseen", "watchlist"];
+const SEEN = ["rated", "seen", "abandoned", "watching"];
 
 const app = initializeApp(await (await fetch("/__/firebase/init.json")).json());
 const auth = getAuth(app), db = getFirestore(app);
@@ -16,7 +17,7 @@ if (location.hostname === "localhost") {
   connectFirestoreEmulator(db, "localhost", 8080);
 }
 
-let published = null;
+let published = null, seen = null;
 const answers = new Map(); // risposte non ancora elaborate, per titolo
 let last = null; // ultima risposta, per annullarla
 
@@ -28,11 +29,17 @@ function explain(error) {
   return error;
 }
 
+const readAll = name => getDocsFromServer(collection(db, `${ROOT}/${name}`));
+
+async function readParts(name, empty) {
+  const parts = (await readAll(name)).docs.map(part => part.data()).sort((a, b) => a.index - b.index);
+  return parts.length ? JSON.parse(parts.map(part => part.text).join("")) : empty;
+}
+
 async function load() {
-  const [parts, pending] = await Promise.all(
-    ["published", "answers"].map(name => getDocsFromServer(collection(db, `${ROOT}/${name}`))));
-  const texts = parts.docs.map(part => part.data()).sort((a, b) => a.index - b.index).map(part => part.text);
-  published = texts.length ? JSON.parse(texts.join("")) : { items: [], services: [], watchlist_total: 0 };
+  const [result, pending] = await Promise.all(
+    [readParts("published", { items: [], services: [], watchlist_total: 0 }), readAll("answers")]);
+  published = result;
   answers.clear();
   for (const answer of pending.docs) answers.set(answer.data().key, answer.data());
 }
@@ -47,6 +54,17 @@ function current() {
     if (!status || STILL_RECOMMENDED.includes(status)) items.push({ ...item, in_watchlist: listed });
   }
   return { ...published, items, watchlist_total: watchlistTotal };
+}
+
+// Le risposte non ancora elaborate prevalgono su voto e stato pubblicati.
+function currentSeen() {
+  const cards = new Map([...published.items, ...seen.items].map(item => [item.key, item]));
+  const today = new Date().toISOString().slice(0, 10);
+  return { items: [...cards.values()].flatMap(item => {
+    const answer = answers.get(item.key);
+    if (!answer) return item.status ? [item] : [];
+    return SEEN.includes(answer.status) ? [{ ...item, rating: answer.rating, status: answer.status, date: today }] : [];
+  }) };
 }
 
 // Senza rete Firestore aspetta all'infinito: meglio dirlo subito.
@@ -74,6 +92,11 @@ export async function api(path, body) {
       if (!published) await load();
       return current();
     }
+    if (path === "/api/seen") {
+      if (!published) await load();
+      seen ??= await readParts("seen", { items: [] });
+      return currentSeen();
+    }
     if (path === "/api/answer") {
       const previous = answers.get(body.key) ?? null;
       await write(body.key, { status: body.status, rating: body.rating ?? null });
@@ -97,7 +120,7 @@ export function start(onReady) {
   const content = [...document.querySelectorAll(".filters, #status, #list")];
   return new Promise((resolve, reject) => {
     onAuthStateChanged(auth, async user => {
-      published = null;
+      published = seen = null;
       for (const element of content) element.hidden = !user;
       button.textContent = user ? "Esci" : "Accedi con Google";
       button.onclick = async () => {

@@ -57,6 +57,20 @@ class SessionTest(ReviewTestCase):
         self.assertEqual(store.load("reviews"), {})
         self.assertIn("tv:2", self.queued())
 
+    def test_seen_titles_follow_the_latest_answers(self):
+        store.save("recommendations", {**store.load("recommendations"), "seen": [
+            {"key": "tv:1", "title": "Serie 1", "original_title": "Series 1", "language": "en", "year": 2001, "rating": 5, "status": "rated", "date": "x"},
+        ]})
+        self.session._load()
+        views = lambda: {i["key"]: (i["rating"], i["status"], i["date"]) for i in self.session.seen()["items"]}
+        self.assertEqual(views(), {"tv:1": (8, "rated", "2013-01-01")})
+        self.session.answer("movie:50", "seen", None)
+        self.session.answer("tv:2", "dismissed", None)
+        self.session.answer("tv:1", "rated", 6)
+        self.assertEqual({key: view[:2] for key, view in views().items()}, {"tv:1": (6, "rated"), "movie:50": (None, "seen")})
+        self.session.undo()
+        self.assertEqual(views()["tv:1"], (8, "rated", "2013-01-01"))
+
     def test_changing_an_old_rating_can_be_undone(self):
         self.session.answer("tv:1", "rated", 5)
         self.session.undo()

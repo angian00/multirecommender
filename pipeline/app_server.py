@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from pipeline import data_sync, store
-from pipeline.answers import STATUSES, AnswerBook, ReviewError
+from pipeline.answers import STATUSES, AnswerBook, ReviewError, seen_state
 from pipeline.series_candidates import SIMILAR_MIN_RATING, Candidates
 from pipeline.tmdb import TmdbClient, read_setting
 
@@ -44,6 +44,7 @@ class ReviewSession:
         self._book.load()
         self._recommendations = store.load("recommendations")
         self._recommended = {item["key"]: item for item in self._recommendations.get("items", [])}
+        self._seen = {item["key"]: item for item in self._recommendations.get("seen", [])}
 
     def sync(self) -> None:
         """Unisce i dati con il repository privato; se la rete manca si riprova alla prossima risposta."""
@@ -64,7 +65,7 @@ class ReviewSession:
         self._sync_timer.start()
 
     def _item(self, key: str) -> dict | None:
-        return self._candidates.items.get(key) or self._recommended.get(key)
+        return self._candidates.items.get(key) or self._recommended.get(key) or self._seen.get(key)
 
     def answer(self, key: str, status: str, rating: int | None) -> None:
         item = self._item(key)
@@ -113,6 +114,14 @@ class ReviewSession:
             ]
             header = {name: self._recommendations.get(name) for name in ("generated", "services")}
             return {**header, "items": items, "watchlist_total": len(watchlist.keys() - ratings.keys())}
+
+    def seen(self) -> dict:
+        """I titoli votati o visti, compresi quelli registrati dopo l'ultimo calcolo."""
+        with self._lock:
+            ratings, reviews = self._book.data["ratings"], self._book.data["reviews"]
+            views = {key: seen_state(key, ratings, reviews) for key in self._recommended | self._seen}
+            cards = self._recommended | self._seen
+            return {"items": [{**cards[key], **view} for key, view in views.items() if view]}
 
     def search(self, query: str) -> dict:
         page = self._client.get("/search/tv", query=query, language="it-IT")
@@ -180,6 +189,8 @@ def make_handler(session: ReviewSession, port: int, access_key: str | None = Non
                 self._send(200, (WEB_DIR / PAGES[url.path]).read_bytes(), "text/html; charset=utf-8")
             elif url.path == BACKEND:
                 self._send(200, (WEB_DIR / "backend-local.js").read_bytes(), "text/javascript; charset=utf-8")
+            elif url.path == "/api/seen":
+                self._json(session.seen)
             elif url.path == "/api/queue":
                 self._json(session.queue)
             elif url.path == "/api/recommendations":

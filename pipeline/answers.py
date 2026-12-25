@@ -13,7 +13,21 @@ from pipeline.tmdb import TmdbClient
 # "watching" = in corso di visione, "dismissed" = non mi interessa: non riproporre.
 STATUSES = ("rated", "seen", "abandoned", "watching", "unseen", "watchlist", "dismissed")
 RATEABLE = ("rated", "abandoned", "watching")
+SEEN_STATUSES = ("rated", "seen", "abandoned", "watching")
 KEY_FORMAT = re.compile(r"(movie|tv):[1-9][0-9]*")
+
+
+def seen_state(key: str, ratings: dict, reviews: dict) -> dict | None:
+    """Voto, stato e data di un titolo visto; None se non è stato visto."""
+    rating, review = ratings.get(key), reviews.get(key)
+    status = review["status"] if review else "rated"
+    if not rating and status not in SEEN_STATUSES or not (rating or review):
+        return None
+    return {
+        "rating": rating and rating["rating"],
+        "status": status if status in SEEN_STATUSES else "rated",
+        "date": (rating or review)["date"],
+    }
 
 
 class ReviewError(Exception):
