@@ -1,6 +1,6 @@
 # Piano: recommender di film e serie (fase 1)
 
-Aggiornato al 24/12/2026.
+Aggiornato al 25/12/2026.
 
 ## Obiettivo
 
@@ -13,20 +13,60 @@ I libri (Goodreads, Kindle, MLOL) sono rimandati a una fase successiva. Apple Bo
 
 ## Architettura
 
-GitHub fa da motore di calcolo e da hosting, TMDB conserva voti e watchlist. Non c'è nessun server da gestire.
+GitHub Actions fa i calcoli, Firebase ospita la webapp, TMDB conserva voti e watchlist. Non c'è nessun server da gestire.
 
 | Componente | Ruolo | Dove gira |
 | --- | --- | --- |
-| Repository GitHub (pubblico) | Contiene codice, documentazione e risultati della pipeline (disponibilità, raccomandazioni) | GitHub |
+| Repository GitHub (pubblico) | Contiene codice e documentazione | GitHub |
 | Pipeline (Python) | Sincronizza le fonti, applica i filtri e calcola le raccomandazioni | GitHub Actions, ogni notte; anche in locale |
 | Importatori locali | Leggono le fonti che richiedono un login o un export manuale (CSV di IMDb, export GDPR dei servizi) e scrivono su TMDB | PC locale |
-| Webapp | Sito statico che legge i JSON e mostra raccomandazioni e storico | GitHub Pages |
+| Webapp online | Mostra i consigli e raccoglie le risposte, anche a PC spento | Firebase (Hosting, Firestore, Authentication) |
+| Webapp locale | Stesse pagine, più il recupero delle serie viste; scrive subito su TMDB | PC locale |
 
-La webapp è in **sola lettura**. Le nuove visioni si registrano su TMDB e il job notturno le importa. Le scritture dirette dalla webapp, tramite un Cloudflare Worker, si aggiungeranno solo se servono.
+### Versione online
 
-### Hosting della webapp
+Le pagine sono le stesse in locale e online: cambia solo `/backend.js`, che in locale è `web/backend-local.js` (parla con `pipeline/app_server.py`) e online `web/backend-firebase.js` (parla con Firestore).
 
-Il repository è pubblico: GitHub Pages e GitHub Actions sono gratuiti. Restano fuori dal repository il token e la sessione TMDB (`.env` in locale, secret su Actions), gli export grezzi in `data/raw/` e i dati personali che ne derivano (`data/ratings.json`, `data/titles.json`, `data/watchlist.json`).
+1. Il job notturno pubblica i consigli in Firestore (`pipeline/cloud.py`).
+2. Le risposte date online restano in Firestore e hanno effetto subito sull'elenco mostrato.
+3. All'aggiornamento successivo il job le registra su TMDB e nei dati, ricalcola i consigli e poi ritira le risposte registrate. Se qualcosa si interrompe prima, le risposte restano e si riprova; quelle cambiate durante il calcolo valgono per il giro dopo.
+
+Quindi un voto dato online arriva su TMDB **con l'aggiornamento successivo**, non subito.
+
+**Accesso**: serve l'accesso con Google, e le regole di Firestore (`firestore.rules`) ammettono un solo account, indicato nel documento `config/access`. Anche la consultazione è protetta, perché i consigli citano i miei voti.
+
+La pagina `/serie` non è online: usa ricerche TMDB in tempo reale e resta sul PC.
+
+### Hosting comune ai progetti personali
+
+Questo progetto, `contenuti_firebase` e i prossimi (per esempio gli avvisi sugli sconti Amazon) hanno repository e sviluppo separati, ma la stessa infrastruttura gratuita:
+
+- un solo progetto Firebase, `contenuti-angian`, con piano Spark, che non prevede addebiti: oltre le soglie il servizio si ferma fino al giorno dopo;
+- un sito Hosting per ogni app, con il proprio indirizzo;
+- in Firestore ogni app sta sotto `apps/<nome>`;
+- i lavori periodici girano su GitHub Actions. Le Cloud Functions richiedono il piano a consumo e non si usano.
+
+Le **regole di Firestore sono uniche per tutto il progetto Firebase**: stanno in questo repository e pubblicarne altre da un altro repository le sostituirebbe.
+
+Limite noto: gli orari di GitHub Actions sono indicativi (il primo aggiornamento programmato è partito circa 7 ore dopo). Per un aggiornamento notturno va bene. Per lavori che devono essere puntuali servirà un servizio esterno che avvii il workflow.
+
+### Pubblicazione
+
+Il sito previsto è `cosa-guardo-angian` (`firebase.json`). Una volta sola:
+
+1. rinnovare l'accesso: `firebase login --reauth`;
+2. nella console Firebase attivare Firestore (modalità produzione, in Europa) e l'accesso con Google in Authentication;
+3. creare il sito e aggiungere il suo indirizzo ai domini autorizzati di Authentication;
+4. creare un account di servizio con il solo ruolo *Cloud Datastore User* e mettere la chiave JSON nel secret `FIREBASE_SERVICE_ACCOUNT` di `multirecommender-data` (e, su una riga, nel `.env` locale);
+5. `firebase deploy --only hosting,firestore:rules`;
+6. aprire il sito ed entrare: la pagina mostra il codice dell'account, da autorizzare con `python3 -m pipeline.cloud authorize <codice>`;
+7. pubblicare i primi consigli con `python3 -m pipeline.cloud publish`.
+
+Prima si installa la libreria di accesso: `pip install -r requirements-cloud.txt`. Senza il secret il job notturno salta la parte online. Per provare senza toccare il progetto reale ci sono gli emulatori (`firebase emulators:start --project demo-recommender`, con Java 25 o successivo).
+
+### Dati fuori dal repository
+
+Il repository è pubblico. Restano fuori: token e sessione TMDB e chiave Firebase (`.env` in locale, secret su Actions), gli export grezzi in `data/raw/` e tutti i dati personali che ne derivano, consigli compresi.
 
 ## Protezione dei dati
 
@@ -53,7 +93,7 @@ I voti di IMDb sono la base storica. Dopo la migrazione su TMDB le nuove visioni
 
 Tutti gli ID sono quelli TMDB, con l'ID IMDb come riferimento esterno.
 
-I primi quattro file contengono dati personali e non vanno su git.
+I file in `data/` contengono dati personali e non vanno nel repository pubblico.
 
 - `data/titles.json`: titoli noti (film o serie), con ID TMDB e IMDb, titolo originale e italiano, anno e lingua originale.
 - `data/ratings.json`: i miei voti, con titolo, voto da 1 a 10, data e fonte (`imdb`, `tmdb`).
@@ -103,16 +143,16 @@ Il criterio (candidati, filtri, modello dei gusti, ordine, spiegazioni) e la sua
 
 ## Webapp
 
-Pagine HTML e JavaScript senza build, in `web/`, servite in locale da `pipeline/app_server.py`:
+Pagine HTML e JavaScript senza build, in `web/`:
 
 - **Cosa guardo stasera** (`/`): consigliati e watchlist disponibile, con filtri per tipo, servizio, genere e certezza della lingua. Da ogni scheda si apre il titolo sul servizio e si registra una risposta.
-- **L'hai vista?** (`/serie`): recupero delle serie già viste.
+- **L'hai vista?** (`/serie`, solo in locale): recupero delle serie già viste.
 
 Stati previsti: finita, in corso o abbandonata (con o senza voto), da vedere, non mi interessa. TMDB conserva voti e watchlist; vista senza voto, abbandonata e in corso vanno in tre liste private.
 
 Per la rete locale: `python3 -m pipeline.app_server --lan --port 4173`, con accesso tramite codice nel link.
 
-Da fare: la pagina con lo storico e la versione pubblica in sola lettura su GitHub Pages. I consigli citano i miei voti: prima di pubblicarli va deciso se mostrarli.
+Da fare: la pagina con lo storico.
 
 ## Risultati dello spike su JustWatch (24/12/2026)
 
@@ -153,7 +193,7 @@ Si usano solo le offerte di tipo `FLATRATE`, `FREE` e `ADS` di questi servizi; `
 4. **Recupero delle serie viste** (pagina pronta, 364 risposte): pagina locale di revisione rapida (vedi sopra).
 5. **Raccomandazioni e interfaccia locale** (fatto): `python3 -m pipeline.recommend` aggiorna i consigli.
 6. **Aggiornamento notturno** (fatto): il workflow `nightly.yml` di `multirecommender-data` legge i voti da TMDB, scarica i cataloghi, ricalcola i consigli e aggiorna le liste. I consigli vanno nel ramo `recommendations`, senza storia perché rigenerabili.
-7. **Webapp online**, utilizzabile a PC spento e protetta da un codice. Proposta: Cloudflare, perché GitHub Pages non può registrare le risposte.
+7. **Webapp online** su Firebase (codice pronto e provato con gli emulatori; da pubblicare, vedi [Pubblicazione](#pubblicazione)).
 8. **Import degli export GDPR**, man mano che arrivano.
 
 ## Cosa serve per partire
