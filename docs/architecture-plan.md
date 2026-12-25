@@ -52,21 +52,23 @@ Limite noto: gli orari di GitHub Actions sono indicativi (il primo aggiornamento
 
 ### Pubblicazione
 
-Il sito è <https://cosa-guardo-angian.web.app> (`firebase.json`), già creato e pubblicato. L'accesso funzionerà dopo questi passi, da fare una volta sola:
+Il sito è <https://cosa-guardo-angian.web.app>, pubblicato il 25/12/2026. Dopo una modifica alle pagine o alle regole si ripubblica con `firebase deploy --only hosting,firestore:rules`; i consigli li aggiorna il job notturno.
 
-1. rinnovare l'accesso: `firebase login --reauth`;
-2. nella console Firebase attivare Firestore (modalità produzione, in Europa) e l'accesso con Google in Authentication;
-3. aggiungere l'indirizzo del sito ai domini autorizzati di Authentication;
-4. creare l'account di servizio `recommender-nightly`, l'identità con cui il job notturno legge e scrive in Firestore, con il solo ruolo *Cloud Datastore User* e mettere la chiave JSON nel secret `FIREBASE_SERVICE_ACCOUNT` di `multirecommender-data` (e, su una riga, nel `.env` locale);
-5. `firebase deploy --only hosting,firestore:rules`;
-6. aprire il sito ed entrare: la pagina mostra il codice dell'account, da autorizzare con `python3 -m pipeline.cloud authorize <codice>`;
-7. pubblicare i primi consigli con `python3 -m pipeline.cloud publish`.
+- **Firestore**: database `(default)` a Milano (`europe-west8`).
+- **Accesso con Google**: il sito è tra i domini autorizzati di Authentication.
+- **Account di servizio** `recommender-nightly`, con il solo ruolo *Cloud Datastore User*: è l'identità con cui il job notturno legge e scrive in Firestore. La chiave è nel secret `FIREBASE_SERVICE_ACCOUNT` di `multirecommender-data`; senza il secret il job salta la parte online.
+- **Autorizzare un account**: si apre il sito e si entra; la pagina mostra il codice dell'account, da autorizzare con il comando qui sotto. L'account autorizzato è uno solo: un nuovo codice sostituisce il precedente.
 
-Prima si installa la libreria di accesso: `pip install -r requirements-cloud.txt`. Senza il secret il job notturno salta la parte online. Per provare senza toccare il progetto reale ci sono gli emulatori (`firebase emulators:start --project demo-recommender`, con Java 25 o successivo).
+```
+pip install -r requirements-cloud.txt
+FIREBASE_SERVICE_ACCOUNT="$(cat <file della chiave>)" python3 -m pipeline.cloud authorize <codice>
+```
+
+Con `publish` al posto di `authorize <codice>` si pubblicano i consigli calcolati in locale. Per provare senza toccare il progetto reale ci sono gli emulatori (`firebase emulators:start --project demo-recommender`, con Java 25 o successivo).
 
 ### Dati fuori dal repository
 
-Il repository è pubblico. Restano fuori: token e sessione TMDB e chiave Firebase (`.env` in locale, secret su Actions), gli export grezzi in `data/raw/` e tutti i dati personali che ne derivano, consigli compresi.
+Il repository è pubblico. Restano fuori: token e sessione TMDB (`.env` in locale, secret su Actions), chiave Firebase (secret su Actions), gli export grezzi in `data/raw/` e tutti i dati personali che ne derivano, consigli compresi.
 
 ## Protezione dei dati
 
@@ -193,7 +195,7 @@ Si usano solo le offerte di tipo `FLATRATE`, `FREE` e `ADS` di questi servizi; `
 4. **Recupero delle serie viste** (pagina pronta, 364 risposte): pagina locale di revisione rapida (vedi sopra).
 5. **Raccomandazioni e interfaccia locale** (fatto): `python3 -m pipeline.recommend` aggiorna i consigli.
 6. **Aggiornamento notturno** (fatto): il workflow `nightly.yml` di `multirecommender-data` legge i voti da TMDB, scarica i cataloghi, ricalcola i consigli e aggiorna le liste. I consigli vanno nel ramo `recommendations`, senza storia perché rigenerabili.
-7. **Webapp online** su Firebase (codice pronto e provato con gli emulatori; da pubblicare, vedi [Pubblicazione](#pubblicazione)).
+7. **Webapp online** su Firebase (pubblicata, vedi [Pubblicazione](#pubblicazione)).
 8. **Import degli export GDPR**, man mano che arrivano.
 
 ## Cosa serve per partire
