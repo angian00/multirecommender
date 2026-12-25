@@ -9,7 +9,7 @@ Una webapp pubblica che consiglia film e serie TV:
 - inclusi nei miei servizi di streaming attivi. I titoli solo a noleggio o in vendita non vengono mai mostrati;
 - disponibili in lingua originale e, se la lingua originale non è l'italiano, con sottotitoli in italiano o inglese.
 
-I libri (Goodreads, Kindle, MLOL) sono rimandati a una fase successiva. Apple Books è escluso: senza un Mac la libreria non si può leggere in modo automatico.
+I libri (Goodreads, Kindle, MLOL) sono la fase 2, descritta in [books-plan.md](books-plan.md). Apple Books è escluso: senza un Mac la libreria non si può leggere in modo automatico.
 
 ## Architettura
 
