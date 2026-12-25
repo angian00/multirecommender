@@ -8,7 +8,8 @@ _prompt*
 # Export personali grezzi
 data/raw/
 
-# Voti e watchlist ricavati dagli export personali
+# Voti, watchlist e libri ricavati dagli export personali
+data/books.json
 data/ratings.json
 data/titles.json
 data/watchlist.json
