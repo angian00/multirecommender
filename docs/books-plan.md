@@ -52,13 +52,33 @@ Non esiste un'API pubblica documentata. Sul sito di Milano la ricerca è protett
 
 Soluzione: ogni scheda ha il pulsante **Cerca su MLOL**, che apre nel mio browser `https://milano.medialibrary.it/search?q=<titolo e autore>`. Il risultato si può annotare con un tocco (*c'è*, *non c'è*, con la data), così l'elenco si può filtrare e non si cerca due volte lo stesso libro. Se in futuro MLOL o la biblioteca offrissero un accesso ai dati del catalogo, si automatizza questo passaggio.
 
+## Titolo originale
+
+Serve per riconoscere lo stesso libro in edizioni e lingue diverse. Nessuna fonte basta da sola: su 40 miei libri, quasi tutti traduzioni, Wikidata lo trova per 20, Open Library per 8, SBN per 1; almeno una fonte per 24. Wikidata va interrogato lentamente (una richiesta ogni 4 secondi).
+
 ## Consigli
 
-1. **Candidati**: libri simili a quelli a cui ho dato 4 o 5, più quelli già in "da leggere". Escluse le altre edizioni dei libri letti.
-2. **Voto previsto**: modello sui miei voti (tag, autore, epoca, voto pubblico, vicinanza ai libri amati), confrontato con il solo voto pubblico su libri tenuti da parte, come per i film.
-3. **Serie**: si propone il volume successivo all'ultimo letto, non uno a caso.
-4. **Lingua**: leggo in italiano e in inglese; per gli altri si propone la traduzione. Da confermare.
-5. **Spiegazione**: "perché hai dato 5 a …".
+Si parte senza Hardcover:
+
+1. **Proposte**: un modello linguistico legge i miei voti e propone libri, con titolo originale, voto previsto e motivo (`data/book_proposals.json`). Per ora lo si fa in una sessione di Claude Code, quando serve: i gusti in fatto di libri cambiano lentamente e non c'è bisogno di un aggiornamento notturno.
+2. **Verifica** (`python3 -m pipeline.book_suggestions data/book_proposals.json`): ogni libro deve esistere su Open Library con quell'autore e non deve essere già in libreria, neppure in traduzione. Così si eliminano i titoli inventati. Può scartare anche libri veri, con autori sotto pseudonimo o traslitterati in modo insolito.
+3. **Ordine**: per voto previsto.
+
+Leggo in italiano e in inglese; per le altre lingue si propone la traduzione italiana.
+
+### Quanto prevede
+
+Prova cieca del 25/12/2026: 80 libri votati scelti a caso, voti previsti prima di vedere quelli veri, conoscendo gli altri 870.
+
+| Metodo | Errore (RMSE) | Correlazione con i miei voti |
+| --- | --- | --- |
+| Voto medio per tutti | 0,92 | 0 |
+| Modello statistico su Open Library (autore, argomenti, voto pubblico) | 0,93 | 0,05 |
+| Modello linguistico | 0,83 | 0,42 (intervallo 0,15-0,62) |
+
+Su tutti i 950 libri il modello statistico arriva a una correlazione di 0,14, e a 0,23 usando i miei scaffali, che per i libri nuovi non esistono. Il modello linguistico è quindi il segnale migliore, ma resta una stima: 80 libri sono pochi e tra i 20 più promettenti quelli da 4 o 5 erano il 75%, contro il 65% sull'intero campione.
+
+Hardcover si aggiunge solo se, sugli stessi 80 libri, migliora questi numeri.
 
 ## Interfaccia
 
@@ -69,7 +89,7 @@ Le risposte date nella webapp restano nei miei dati: Goodreads non permette di s
 ## Tappe
 
 1. **Import della libreria** (fatto).
-2. **Copertura di Hardcover** sugli stessi 60 libri, poi su tutti: collegare i miei libri per ISBN e titolo e misurare quanti hanno titoli simili e tag. Serve il token.
-3. **Modello e verifica** sui voti tenuti da parte.
+2. **Prima selezione** (fatta): proposte verificate e prova cieca.
+3. **Riscontro** sulla selezione: quali proposte mi interessano davvero.
 4. **Interfaccia** in locale, poi online.
-5. **Aggiornamento notturno**.
+5. **Hardcover**, solo se migliora le previsioni.

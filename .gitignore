@@ -10,6 +10,9 @@ data/raw/
 
 # Voti, watchlist e libri ricavati dagli export personali
 data/books.json
+data/book_proposals.json
+data/book_suggestions.json
+data/consigli-libri.md
 data/ratings.json
 data/titles.json
 data/watchlist.json
