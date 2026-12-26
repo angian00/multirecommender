@@ -32,6 +32,7 @@
     <select id="sort" aria-label="Ordine"><option value="date">Più recenti</option><option value="rating">Voto più alto</option></select>
   </div>
   <p id="status" class="muted small" aria-live="polite">Carico i consigli…</p>
+  <p id="goodreads" class="small" hidden></p>
   <section id="list" aria-label="Libri"></section>
   <button id="more" hidden>Mostra altri</button>
 </main>
@@ -43,6 +44,7 @@ import { answer, libraryLoaded, load, loadLibrary, readBooks, start, suggestions
 
 const $ = id => document.getElementById(id);
 const PAGE_SIZE = 48;
+const GOODREADS_DAYS = 90;
 const SEARCH_MEMORY = 2 * 60 * 60 * 1000; // due ore
 const VIEWS = [["all", "Consigliati"], ["to_read", "Da leggere"], ["library", "Già letti"]];
 const SOURCES = { "": "Tutte le provenienze", kindle: "Già miei su Kindle", list: "Dalla mia lista", goodreads: "Da Goodreads", new: "Proposte nuove" };
@@ -241,6 +243,14 @@ async function assignFromBookmark(hash) {
   } catch (error) { toast(error.message); }
 }
 
+// Ogni tre mesi ricorda di allineare Goodreads, se c'è qualcosa da portare o un export vecchio.
+function remindGoodreads({ imported, pending } = {}) {
+  if (!imported || (Date.now() - new Date(imported)) / 86400000 < GOODREADS_DAYS) return;
+  $("goodreads").replaceChildren(`Ultimo allineamento con Goodreads: ${new Date(imported).toLocaleDateString("it", { dateStyle: "long" })}. Risposte da portare: ${pending}. `,
+    link("https://www.goodreads.com/review/import", "Scarica un nuovo export", ""));
+  $("goodreads").hidden = false;
+}
+
 function openBookmarkHelp() {
   const code = bookmarklet(location.origin);
   const copy = make("button", { textContent: "Copia il codice", onclick: async () => {
@@ -358,7 +368,9 @@ if (incoming) history.replaceState(null, "", location.pathname);
 start(async () => {
   if (!(filters.source in SOURCES)) filters.source = "";
   if (!(filters.where in PLACES)) filters.where = "";
-  ({ generated = "", categories = [] } = await load());
+  const published = await load();
+  ({ generated = "", categories = [] } = published);
+  remindGoodreads(published.goodreads);
   if (!categories.includes(filters.category)) filters.category = "";
   render();
   if (isLibrary()) await openLibrary();

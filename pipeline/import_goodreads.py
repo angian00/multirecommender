@@ -2,16 +2,20 @@
 
 Uso: python3 -m pipeline.import_goodreads data/raw/goodreads_library_export.csv [--dry-run]
 
+Poi riconcilia le risposte date sul sito: quelle che Goodreads ora riporta risultano allineate.
+
 Goodreads resta la fonte: ogni nuovo export aggiorna i libri già importati.
 Recensioni e note private non vengono copiate.
 """
 
 import argparse
 import csv
+import datetime
 from collections import Counter
 
-from pipeline import store
+from pipeline import data_sync, goodreads, open_library, store
 from pipeline.book_answers import shelf_category
+from pipeline.export_goodreads import load_isbns
 
 STATUSES = {"read": "read", "to-read": "to_read", "currently-reading": "reading"}
 
@@ -41,13 +45,19 @@ def parse_book(row: dict) -> dict:
     }
 
 
+def read_export(path: str) -> dict[str, dict]:
+    with open(path, encoding="utf-8-sig", newline="") as source:
+        return {row["Book Id"]: parse_book(row) for row in csv.DictReader(source)}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Importa la libreria di Goodreads")
     parser.add_argument("csv_path")
     parser.add_argument("--dry-run", action="store_true", help="mostra il report senza salvare")
     args = parser.parse_args()
-    with open(args.csv_path, encoding="utf-8-sig", newline="") as source:
-        imported = {row["Book Id"]: parse_book(row) for row in csv.DictReader(source)}
+    if data_sync.is_configured() and not args.dry_run:
+        data_sync.run()
+    imported = read_export(args.csv_path)
 
     current = store.load("books")
     books = {**current, **imported}
@@ -65,7 +75,16 @@ def main() -> None:
         print("Prova a vuoto: nessun file modificato")
         return
     store.save("books", books)
+    store.save("goodreads_sync", {"imported": datetime.date.today().isoformat()})
     print(f"Salvati {len(books)} libri")
+    works = open_library.enrich(books)
+    open_library.save_covers(works)
+    answers, aligned = goodreads.reconcile(store.load("book_answers"), books, works, load_isbns())
+    store.save("book_answers", answers)
+    left = goodreads.pending(answers, books, works, load_isbns())
+    print(f"Risposte del sito ora allineate: {aligned}; ancora da portare su Goodreads: {sum(map(len, left.values()))}")
+    if data_sync.is_configured():
+        data_sync.run()
 
 
 if __name__ == "__main__":

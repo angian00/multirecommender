@@ -14,7 +14,7 @@ WANTED = {**NEW, "title": "Emma", "title_it": None, "author": "Jane Austen", "so
 
 
 def book(title, status, rating=None):
-    return {"title": title, "author": "Jane Austen", "year": 1815, "rating": rating, "status": status, "shelves": ["classics", "found-ebook"], "date_read": None, "date_added": "2020-01-01"}
+    return {"title": title, "author": "Jane Austen", "year": 1815, "rating": rating, "status": status, "shelves": ["classics", "found-ebook"], "isbn": None, "date_read": None, "date_added": "2020-01-01"}
 
 
 def document(key, status, rating=None, mlol=None, date_read=None, category=None):
@@ -38,7 +38,7 @@ class BookAnswersTest(unittest.TestCase):
     def views(self):
         answers = store.load("book_answers")
         return (
-            {item["key"]: item for item in book_answers.suggestions_view(store.load("book_suggestions"), answers)},
+            {item["key"]: item for item in book_answers.suggestions_view(store.load("book_suggestions"), answers, store.load("books"))},
             {item["key"]: item for item in book_answers.library_view(store.load("books"), {"6": 9}, answers)},
         )
 

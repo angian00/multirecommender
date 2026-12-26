@@ -3,7 +3,7 @@
 Uso: python3 -m pipeline.books_online
 """
 
-from pipeline import book_answers, cloud, data_sync, store
+from pipeline import book_answers, cloud, data_sync, goodreads, store
 from pipeline.book_answers import BookAnswerError
 
 ROOT = "apps/books"
@@ -32,10 +32,15 @@ def publish(firestore: cloud.Firestore) -> None:
     suggestions, answers = store.load("book_suggestions"), store.load("book_answers")
     if not suggestions.get("items"):
         raise SystemExit("Nessun libro consigliato da pubblicare")
-    items = book_answers.suggestions_view(suggestions, answers)
-    library = book_answers.library_view(store.load("books"), store.load("book_covers"), answers)
+    books = store.load("books")
+    items = book_answers.suggestions_view(suggestions, answers, books)
+    library = book_answers.library_view(books, store.load("book_covers"), answers)
     cloud.publish_parts(firestore, "published", {
         "generated": suggestions["generated"], "categories": book_answers.CATEGORIES, "items": items,
+        "goodreads": {
+            "imported": store.load("goodreads_sync").get("imported"),
+            "pending": sum(map(len, goodreads.pending(answers, books, {}, {}).values())),
+        },
     }, ROOT)
     cloud.publish_parts(firestore, "library", {"items": library}, ROOT)
     print(f"Pubblicati {len(items)} libri consigliati e {len(library)} della libreria")

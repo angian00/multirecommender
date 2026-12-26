@@ -53,16 +53,22 @@ def find_work(proposal: dict) -> dict | None:
     return None
 
 
-def already_known(proposal: dict, work: dict | None, books: dict, works: dict) -> str | None:
-    """Restituisce il titolo con cui il libro è già nella libreria."""
+def find_known(proposal: dict, work: dict | None, books: dict, works: dict) -> str | None:
+    """Restituisce la chiave con cui il libro è già nella libreria."""
     for key, book in books.items():
         if work and works.get(key) and works[key]["key"] == work["key"]:
-            return book["title"]
+            return key
         if surname(book["author"]) == surname(proposal["author"]) and any(
             normalize(main_title(book["title"])) == normalize(main_title(title)) for title in titles(proposal)
         ):
-            return book["title"]
+            return key
     return None
+
+
+def already_known(proposal: dict, work: dict | None, books: dict, works: dict) -> str | None:
+    """Restituisce il titolo con cui il libro è già nella libreria."""
+    key = find_known(proposal, work, books, works)
+    return books[key]["title"] if key else None
 
 
 def resolve(proposal: dict, books: dict, kindle: dict) -> dict:

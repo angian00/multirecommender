@@ -80,11 +80,14 @@ def state(answer: dict | None) -> dict:
     return {name: (answer or {}).get(name) for name in FIELDS if name != "category"}
 
 
-def suggestions_view(suggestions: dict, answers: dict) -> list[dict]:
+def suggestions_view(suggestions: dict, answers: dict, books: dict) -> list[dict]:
     """I libri consigliati con le mie risposte, senza quelli già letti o scartati."""
     view = []
     for item in suggestions.get("items", []):
         key = suggestion_key(item)
+        # Libro passato a Goodreads: ora è nella libreria con un'altra chiave, o lì risulta già letto.
+        if answers.get(key, {}).get("moved_to") or books.get(item.get("goodreads_id"), {}).get("status") in LIBRARY_STATUSES:
+            continue
         answer = state(answers.get(key))
         if answer["status"] in (None, "to_read"):
             links = dict(item["links"])
@@ -125,7 +128,8 @@ def library_view(books: dict, covers: dict, answers: dict) -> list[dict]:
 def describe(key: str, suggestions: dict, books: dict, covers: dict, answers: dict) -> dict | None:
     """Titolo e autore da conservare con la risposta, perché i consigli cambiano nel tempo."""
     if key in answers:
-        return {name: answers[key].get(name) for name in ("title", "author", "year", "cover", "category")}
+        category = answers[key].get("category") or shelf_category(books.get(key.removeprefix("goodreads:"), {"shelves": []}))
+        return {**{name: answers[key].get(name) for name in ("title", "author", "year", "cover")}, "category": category}
     for item in suggestions.get("items", []):
         if suggestion_key(item) == key:
             return {"title": book_links.reading_titles(item)[0], **{name: item.get(name) for name in ("author", "year", "cover", "category")}}
@@ -138,6 +142,7 @@ def describe(key: str, suggestions: dict, books: dict, covers: dict, answers: di
 def record(key: str, answer: dict, date: str) -> None:
     """answer contiene FIELDS; date è il giorno della risposta, date_read quello di fine lettura."""
     answers = store.load("book_answers")
+    key = answers.get(key, {}).get("moved_to") or key
     book = describe(key, store.load("book_suggestions"), store.load("books"), store.load("book_covers"), answers)
     if not book:
         raise BookAnswerError("libro sconosciuto")

@@ -15,7 +15,7 @@ from pipeline import store
 
 REPOSITORY = Path(__file__).resolve().parent.parent.parent / "multirecommender-data"
 COLLECTIONS = (
-    "books", "kindle", "book_suggestions", "book_answers", "book_covers",
+    "books", "kindle", "book_suggestions", "book_answers", "book_covers", "goodreads_sync",
     "ratings", "reviews", "watchlist", "titles", "review_lists",
 )
 BRANCH = "origin/main"

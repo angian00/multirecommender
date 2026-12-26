@@ -20,6 +20,8 @@ FIELDS = (
     "ratings_count", "readinglog_count", "language", "edition_count", "number_of_pages_median", "cover_i",
 )
 ISBN_BATCH = 40
+# Prefissi degli ISBN di 13 e 10 cifre per area linguistica.
+ISBN_PREFIXES = {"it": {13: ("97888", "97912"), 10: ("88",)}, "en": {13: ("9780", "9781"), 10: ("0", "1")}}
 PAUSE_SECONDS = 1
 MAX_ATTEMPTS = 4
 
@@ -58,6 +60,21 @@ def search(**parameters) -> list[dict]:
     raise AssertionError("irraggiungibile")
 
 
+def pick_isbn(isbns: list[str], language: str) -> str | None:
+    """Un ISBN del gruppo linguistico richiesto, altrimenti inglese; mai di altre lingue."""
+    ordered = sorted(isbns, key=lambda isbn: (-len(isbn), isbn))
+    for prefixes in (ISBN_PREFIXES[language], ISBN_PREFIXES["en"]):
+        for isbn in ordered:
+            if isbn.startswith(prefixes[len(isbn)]):
+                return isbn
+    return None
+
+
+def find_isbn(work_id: str, language: str) -> str | None:
+    works = search(q=f"key:/works/{work_id}", fields="isbn", limit=1)
+    return pick_isbn(works[0].get("isbn", []), language) if works else None
+
+
 def load_cache() -> dict:
     return json.loads(CACHE_FILE.read_text(encoding="utf-8")) if CACHE_FILE.exists() else {}
 
@@ -87,6 +104,11 @@ def find_by_title(book: dict) -> dict | None:
     return max(matching, key=lambda work: work.get("readinglog_count", 0), default=None)
 
 
+def save_covers(works: dict[str, dict | None]) -> None:
+    covers = {key: work["cover_i"] for key, work in works.items() if work and work.get("cover_i")}
+    store.save("book_covers", covers, allow_shrink=True)
+
+
 def enrich(books: dict[str, dict]) -> dict[str, dict | None]:
     """Restituisce le schede, None per i libri non trovati."""
     cache = load_cache()
@@ -104,5 +126,5 @@ def enrich(books: dict[str, dict]) -> dict[str, dict | None]:
 
 if __name__ == "__main__":
     result = enrich(store.load("books"))
-    store.save("book_covers", {key: work["cover_i"] for key, work in result.items() if work and work.get("cover_i")}, allow_shrink=True)
+    save_covers(result)
     print(f"Libri trovati su Open Library: {sum(work is not None for work in result.values())} su {len(result)}")

@@ -123,19 +123,24 @@ Le risposte restano in Firestore (`apps/books/answers`) fino all'aggiornamento n
 
 ### Allineamento periodico con Goodreads
 
-Goodreads non ha un'API, ma permette di esportare e importare un CSV a mano. Ogni tre mesi, o quando le risposte nuove sono molte:
+Goodreads non ha un'API, ma permette di esportare e importare un CSV a mano da <https://www.goodreads.com/review/import>. Ogni tre mesi:
 
-1. scarico l'export da Goodreads e lo importo (`pipeline.import_goodreads`), così entrano anche i voti dati lì;
-2. un comando prepara un CSV con le sole risposte date sul sito e non ancora su Goodreads: libro, ISBN, voto, scaffale, data di fine lettura;
-3. carico il CSV nella pagina di importazione di Goodreads;
-4. un secondo export conferma che cosa è arrivato: solo allora una risposta risulta allineata.
+1. scarico l'export da Goodreads in `data/raw/` e lo importo: `python3 -m pipeline.import_goodreads data/raw/goodreads_library_export.csv`. Entrano i voti dati lì e si vede quali risposte del sito sono già allineate;
+2. `python3 -m pipeline.export_goodreads` prepara in `data/goodreads_upload/` due file: `nuovi.csv`, con i libri che su Goodreads non ci sono, e `cambiati.csv`, con quelli già presenti ma con voto, stato, data o categoria diversi. Elenca a parte i casi da fare a mano;
+3. carico i file nella stessa pagina di Goodreads;
+4. ripeto il punto 1 con un nuovo export: quello che è arrivato risulta allineato, il resto rimane da portare.
 
-Da chiarire prima di costruirlo:
+La pagina dei libri lo ricorda quando l'ultimo import ha più di 90 giorni. Le risposte date sul sito arrivano nei CSV dopo l'aggiornamento notturno.
 
-- Goodreads abbina i libri per ISBN, che per i libri nuovi manca nei miei dati: va aggiunto alla verifica su Open Library.
-- Non è documentato se l'importazione aggiorni il voto di un libro già presente: si prova con due o tre libri.
-- "Abbandonato" e "non mi interessa" non hanno uno stato standard: il primo può diventare uno scaffale, il secondo resta solo nei miei dati.
-- Se un voto è diverso nei due posti, vince il più recente. L'export non riporta la data del voto, quindi si confronta con l'export precedente.
+Regole (`pipeline/goodreads.py`):
+
+- una risposta è da portare finché l'export di Goodreads non riporta gli stessi dati; non serve ricordare che cosa è stato caricato;
+- quando è allineata si svuota e torna a valere Goodreads, così un voto cambiato lì in seguito non viene coperto. Finché non è allineata vale la risposta del sito;
+- un libro nuovo, una volta su Goodreads, prende la chiave di Goodreads e conserva link ed esito MLOL;
+- per i libri nuovi l'ISBN si cerca nella lingua in cui leggo il libro: su SBN per le edizioni italiane, altrimenti su Open Library;
+- "abbandonato" non ha uno stato standard su Goodreads: si fa a mano. "Non mi interessa" resta solo nei miei dati.
+
+**Da provare**: non è documentato se l'importazione di Goodreads aggiorni i libri già presenti. La prima volta conviene usare `--limit 2` e controllare il risultato. Se non li aggiorna, `cambiati.csv` serve come elenco delle modifiche da fare a mano.
 
 ## Tappe
 
@@ -143,5 +148,5 @@ Da chiarire prima di costruirlo:
 2. **Prima selezione** (fatta): proposte verificate e prova cieca.
 3. **Interfaccia** online (fatta).
 4. **Riscontro** dalle risposte sul sito: quali proposte mi interessano davvero.
-5. **Allineamento con Goodreads**, ogni tre mesi.
+5. **Allineamento con Goodreads**, ogni tre mesi: pronto, da provare con un primo caricamento.
 6. **Hardcover**, solo se migliora le previsioni.
