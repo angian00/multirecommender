@@ -36,11 +36,39 @@ class SuggestionsTest(unittest.TestCase):
 
 
 class LinksTest(unittest.TestCase):
+    ENGLISH = {"title": "The Martian", "title_it": "L'uomo di Marte", "author": "Andy Weir", "source": "new"}
+    FRENCH = {"title": "L'étranger", "title_it": "Lo straniero", "author": "Albert Camus", "source": "new", "language": "fr"}
+
+    @staticmethod
+    def result(title, author, price=8.99, description="the story of a man and his dog"):
+        return {"trackName": title, "artistName": author, "trackViewUrl": f"https://books.apple.com/{price}?uo=4", "price": price, "description": description}
+
     def test_apple_ignores_summaries_and_other_authors(self):
-        result = lambda title, author: {"trackName": title, "artistName": author, "trackViewUrl": "https://books.apple.com/it/book/id1?uo=4", "price": 8.99}
-        summary, book = result("Summary of Dune", "Frank Herbert"), result("Dune: Deluxe Edition", "Frank Herbert")
-        self.assertIsNone(book_links.match_apple("Dune", "Frank Herbert", [summary, result("Dune", "Altro Nome")]))
-        self.assertEqual(book_links.match_apple("Dune", "Frank Herbert", [summary, book])["url"], "https://books.apple.com/it/book/id1")
+        summary, book = self.result("Summary of Dune", "Frank Herbert"), self.result("Dune: Deluxe Edition", "Frank Herbert")
+        self.assertIsNone(book_links.match_apple("Dune", "Frank Herbert", [summary, self.result("Dune", "Altro Nome")], "en"))
+        self.assertEqual(book_links.match_apple("Dune", "Frank Herbert", [summary, book], "en")["url"], "https://books.apple.com/8.99")
+
+    def test_same_title_picks_the_preferred_language(self):
+        italian = self.result("Ubik", "Philip K. Dick", 5, "la storia di un uomo che non è morto")
+        english = self.result("Ubik", "Philip K. Dick", 6)
+        self.assertEqual(book_links.match_apple("Ubik", "Philip K. Dick", [italian, english], "en")["price"], 6)
+        self.assertEqual(book_links.match_apple("Ubik", "Philip K. Dick", [english, italian], "it")["price"], 5)
+
+    def test_english_books_in_original_and_others_in_italian(self):
+        with patch.object(book_links, "find_apple", return_value=None):
+            english, french = (book_suggestions.links(book, {}) for book in (self.ENGLISH, self.FRENCH))
+        self.assertIn("The+Martian", english["kindle"])
+        self.assertIn("The+Martian", english["mlol"])
+        self.assertIn("uomo+di+Marte", english["mlol_it"])
+        self.assertIn("Lo+straniero", french["kindle"])
+        self.assertNotIn("mlol_it", french)
+
+    def test_translation_only_when_the_original_is_missing_or_expensive(self):
+        def find(original_price):
+            shelf = {"The Martian": [self.result("The Martian", "Andy Weir", original_price)], "L'uomo di Marte": [self.result("L'uomo di Marte", "Andy Weir", 7)]}
+            with patch.object(book_links, "apple_search", side_effect=lambda title, author: shelf[title]), patch.object(book_links, "save_cache"):
+                return book_links.find_apple(self.ENGLISH, {})["price"]
+        self.assertEqual((find(9), find(15)), (9, 7))
 
     def test_search_links_are_encoded(self):
         self.assertEqual(book_links.kindle_search("Bouvard & Pécuchet", "Flaubert"), "https://www.amazon.it/s?k=Bouvard+%26+P%C3%A9cuchet+Flaubert&i=digital-text")

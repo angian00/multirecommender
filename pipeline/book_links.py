@@ -22,6 +22,26 @@ MAX_ATTEMPTS = 3
 MAX_PRICE = 10  # euro: da questo prezzo in su il link ad Apple Books non si mostra
 
 
+ITALIAN_WORDS = set("il lo la gli le di del della che un una per con non è sono dei nel".split())
+ENGLISH_WORDS = set("the of and to in is a that with for his her was this from".split())
+
+
+def reading_titles(item: dict) -> list[str]:
+    """I titoli da cercare, dal preferito: leggo in originale i libri scritti in inglese, gli altri in italiano."""
+    ordered = (item["title"], item.get("title_it")) if item.get("language", "en") == "en" else (item.get("title_it"), item["title"])
+    return list(dict.fromkeys(title for title in ordered if title))
+
+
+def reading_language(item: dict) -> str:
+    return "en" if item.get("language", "en") == "en" else "it"
+
+
+def guess_language(text: str) -> str | None:
+    words = text.lower().split()
+    italian, english = (sum(word in known for word in words) for known in (ITALIAN_WORDS, ENGLISH_WORDS))
+    return None if italian == english else "it" if italian > english else "en"
+
+
 def query(title: str, author: str) -> str:
     return urllib.parse.quote_plus(f"{main_title(title)} {author}")
 
@@ -55,36 +75,41 @@ def apple_search(title: str, author: str) -> list[dict]:
     raise AssertionError("irraggiungibile")
 
 
-def match_apple(title: str, author: str, results: list[dict]) -> dict | None:
-    """Il primo risultato con lo stesso titolo principale e lo stesso autore: niente riassunti o guide."""
-    wanted = normalize(main_title(title))
+def match_apple(title: str, author: str, results: list[dict], language: str) -> dict | None:
+    """Il risultato con lo stesso titolo principale e lo stesso autore (niente riassunti o guide).
+
+    Molti titoli sono uguali in inglese e in italiano: la lingua dell'edizione si ricava dalla descrizione.
+    """
+    wanted, matching = normalize(main_title(title)), []
     for result in results:
         if normalize(main_title(result.get("trackName", ""))) == wanted and same_author(author, [result.get("artistName", "")]):
-            return {
+            matching.append({
                 "title": result["trackName"],
                 "url": result["trackViewUrl"].split("?")[0],
                 "price": result.get("price"),
-            }
-    return None
+                "language": guess_language(result.get("description", "")),
+            })
+    return next((book for book in matching if book["language"] == language), matching[0] if matching else None)
 
 
 def affordable(apple: dict | None) -> bool:
     return bool(apple) and apple["price"] is not None and apple["price"] < MAX_PRICE
 
 
-def find_apple(titles: list[str], author: str, cache: dict) -> dict | None:
-    """Cerca prima il titolo originale, poi quello italiano."""
-    today = datetime.date.today()
-    for title in titles:
+def find_apple(item: dict, cache: dict) -> dict | None:
+    """L'edizione preferita; se manca o costa troppo, l'altra."""
+    today, author, found = datetime.date.today(), item["author"], []
+    for title in reading_titles(item):
         key = f"{normalize(main_title(title))}|{normalize(author)}"
         entry = cache.get(key)
         if not entry or (today - datetime.date.fromisoformat(entry["checked"])).days >= CACHE_DAYS:
-            entry = {"checked": today.isoformat(), "found": match_apple(title, author, apple_search(title, author))}
+            entry = {"checked": today.isoformat(), "found": match_apple(title, author, apple_search(title, author), reading_language(item))}
             cache[key] = entry
             save_cache(cache)
-        if entry["found"]:
+        if affordable(entry["found"]):
             return entry["found"]
-    return None
+        found.append(entry["found"])
+    return next(filter(None, found), None)
 
 
 def load_cache() -> dict:

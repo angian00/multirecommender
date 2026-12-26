@@ -61,15 +61,14 @@ const plain = text => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
 const score = value => value.toLocaleString("it", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const euro = value => value ? value.toLocaleString("it", { style: "currency", currency: "EUR" }) : "gratis";
 const capital = text => text[0].toUpperCase() + text.slice(1);
-const titleOf = item => item.title_it || item.title;
 const isLibrary = () => filters.view === "library";
 // Anche i libri della mia lista e di Goodreads sono già "da leggere", senza doverli segnare di nuovo.
 const wanted = item => item.status === "to_read" || ["list", "goodreads"].includes(item.source);
-const found = item => !search || plain([titleOf(item), item.title, item.author].join(" ")).includes(search);
+const found = item => !search || plain([item.title, item.other_title ?? "", item.author].join(" ")).includes(search);
 const year = value => value < 0 ? `${-value} a.C.` : value;
 
 function cover(item, size) {
-  const placeholder = make("div", { className: "poster no-cover", textContent: titleOf(item) });
+  const placeholder = make("div", { className: "poster no-cover", textContent: item.title });
   if (!item.cover) return placeholder;
   const image = make("img", { className: "poster", alt: "", loading: "lazy", src: `https://covers.openlibrary.org/b/id/${Number(item.cover)}-${size}.jpg` });
   image.onerror = () => image.replaceWith(placeholder);
@@ -115,7 +114,7 @@ function card(item) {
   return make("button", { className: "card", onclick: () => openDetail(item) },
     cover(item, "M"),
     make("div", {},
-      make("h2", { textContent: titleOf(item) }),
+      make("h2", { textContent: item.title }),
       make("p", { className: "muted small", textContent: [item.author, year(item.year), item.genre].filter(Boolean).join(" · ") }),
       make("p", { className: "small score", textContent: suggested ? `Voto previsto ${score(item.predicted)}` : verdict(item) }),
       suggested && item.reason ? make("p", { className: "small reason", textContent: item.reason }) : null,
@@ -156,11 +155,13 @@ const link = (href, textContent, className = "button") => make("a", { href, text
 
 function shops(item) {
   if (!item.links) return null;
-  const { kindle, apple, mlol } = item.links;
+  const { kindle, apple, mlol, mlol_it: mlolItalian } = item.links;
+  const translated = mlolItalian && apple?.language === "it" ? " in italiano" : "";
   return make("div", { className: "offers" },
     link(kindle, item.source === "kindle" ? "Il tuo ebook su Amazon" : "Cerca su Kindle"),
-    apple ? link(apple.url, `Apple Books, ${euro(apple.price)}`) : null,
-    mlol ? link(mlol, "Cerca su MLOL") : null);
+    apple ? link(apple.url, `Apple Books${translated}, ${euro(apple.price)}`) : null,
+    mlol ? link(mlol, "Cerca su MLOL") : null,
+    mlolItalian ? link(mlolItalian, "MLOL in italiano", "button plain") : null);
 }
 
 function mlolCheck(item) {
@@ -170,7 +171,7 @@ function mlolCheck(item) {
       const pressed = item.mlol === value;
       return make("button", { textContent: label, ariaPressed: pressed, onclick: async () => {
         const mlol = pressed ? null : value;
-        if (await send(item, { mlol }, `${titleOf(item)}: ${mlol ? (mlol === "yes" ? "c'è su MLOL" : "non c'è su MLOL") : "esito MLOL tolto"}`)) openDetail({ ...item, mlol });
+        if (await send(item, { mlol }, `${item.title}: ${mlol ? (mlol === "yes" ? "c'è su MLOL" : "non c'è su MLOL") : "esito MLOL tolto"}`)) openDetail({ ...item, mlol });
       } });
     }));
 }
@@ -183,15 +184,15 @@ function page(item) {
 }
 
 function openDetail(item) {
-  const facts = [item.title_it && item.title_it !== item.title ? item.title : null, item.author, year(item.year), item.genre];
+  const facts = [item.other_title, item.author, year(item.year), item.genre];
   const read = ["read", "reading", "abandoned"].includes(item.status);
   const minutes = item.minutes ? `Hai già letto per ${item.minutes >= 60 ? `${Math.floor(item.minutes / 60)} h e ` : ""}${item.minutes % 60} min` : "";
   const reference = page(item);
-  const record = (status, rating = null) => send(item, { status, rating }, `${titleOf(item)}: ${rating ? `voto ${rating}` : STATUS_LABELS[status]}`);
+  const record = (status, rating = null) => send(item, { status, rating }, `${item.title}: ${rating ? `voto ${rating}` : STATUS_LABELS[status]}`);
   $("detail").replaceChildren(
     cover(item, "L"),
     make("div", {},
-      make("h3", { id: "detail-title", textContent: titleOf(item) }),
+      make("h3", { id: "detail-title", textContent: item.title }),
       make("p", { className: "muted", textContent: facts.filter(Boolean).join(" · ") }),
       make("p", { textContent: read ? verdict(item) : [`Voto previsto ${score(item.predicted)} su 5`, SOURCES[item.source], item.status ? STATUS_LABELS[item.status] : ""].filter(Boolean).join(" · ") }),
       !read && item.reason ? make("p", { textContent: item.reason }) : null,

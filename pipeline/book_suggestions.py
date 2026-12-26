@@ -4,9 +4,10 @@ Uso: python3 -m pipeline.book_suggestions data/book_proposals.json
 
 Ogni proposta ha predicted (1-5), reason e source:
 - "kindle": ebook già acquistato, indicato da asin;
-- "goodreads": libro già segnato da leggere, indicato da goodreads_id;
+- "goodreads": libro già segnato da leggere, indicato da goodreads_id (title solo se diverso da quello di Goodreads);
 - "list": libro della lista personale, con title (originale), title_it, author, year, genre;
 - "new": libro proposto dal modello, con gli stessi campi.
+language è la lingua originale; se manca, è l'inglese.
 
 Un libro nuovo è accettato solo se esiste su Open Library con quell'autore. Quelli della lista
 personale restano anche se non si trovano. Nessuno dei due deve essere già in libreria, neppure
@@ -70,7 +71,7 @@ def resolve(proposal: dict, books: dict, kindle: dict) -> dict:
         return {**proposal, "title": ebook["title"], "author": ebook["author"], "minutes": ebook["minutes"]}
     if proposal["source"] == "goodreads":
         book = books[proposal["goodreads_id"]]
-        return {**proposal, "title": book["title"], "author": book["author"], "year": book["year"]}
+        return {"title": book["title"], "author": book["author"], "year": book["year"], **proposal}
     return proposal
 
 
@@ -88,14 +89,18 @@ def add_answered(books: dict, works: dict, answers: dict) -> tuple[dict, dict]:
 
 
 def links(proposal: dict, cache: dict) -> dict:
-    title, author = proposal.get("title_it") or proposal["title"], proposal["author"]
     if proposal["source"] == "kindle":
         return {"kindle": book_links.kindle_page(proposal["asin"])}
-    return {
-        "kindle": book_links.kindle_search(proposal["title"], author),
-        "apple": book_links.find_apple(titles(proposal), author, cache),
-        "mlol": book_links.mlol_search(title, author),
+    (preferred, *others), author = book_links.reading_titles(proposal), proposal["author"]
+    result = {
+        "kindle": book_links.kindle_search(preferred, author),
+        "apple": book_links.find_apple(proposal, cache),
+        "mlol": book_links.mlol_search(preferred, author),
     }
+    # MLOL ha soprattutto edizioni italiane: per i libri inglesi si offre anche quella ricerca.
+    if others and book_links.reading_language(proposal) == "en":
+        result["mlol_it"] = book_links.mlol_search(others[0], author)
+    return result
 
 
 def main() -> None:

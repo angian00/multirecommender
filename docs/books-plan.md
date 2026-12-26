@@ -91,7 +91,7 @@ Le proposte hanno quattro provenienze: ebook già acquistati, mia lista personal
 
 Regola: niente biografie, anche romanzate, di persone di cui ho già letto una biografia.
 
-Leggo in italiano e in inglese; per le altre lingue si propone la traduzione italiana.
+Leggo in italiano e in inglese. Per i libri scritti in inglese ho una preferenza per l'originale: titolo e collegamenti puntano all'edizione inglese, con quella italiana come alternativa su MLOL, e su Apple Books solo se l'originale manca o costa almeno 10 euro. Per le altre lingue si propone la traduzione italiana. La lingua originale sta nel campo `language` di ogni proposta.
 
 ### Quanto prevede
 

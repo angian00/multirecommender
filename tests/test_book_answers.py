@@ -59,7 +59,7 @@ class BookAnswersTest(unittest.TestCase):
         suggested, library = self.views()
         self.assertEqual(suggested["goodreads:5"]["mlol"], "yes")
         self.assertEqual(set(suggested), {"goodreads:5"})
-        self.assertEqual(library["openlibrary:OL1W"]["title"], "Non sparate sul pianista")
+        self.assertEqual(library["openlibrary:OL1W"]["title"], "Down There")
         self.assertEqual({key: item["rating"] for key, item in library.items()}, {"openlibrary:OL1W": 5, "goodreads:6": 2})
         # Un libro letto sul sito non va riproposto alla prossima generazione.
         books, works = book_suggestions.add_answered(store.load("books"), {}, store.load("book_answers"))

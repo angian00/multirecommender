@@ -55,8 +55,12 @@ def suggestions_view(suggestions: dict, answers: dict) -> list[dict]:
             links = dict(item["links"])
             if not book_links.affordable(links.get("apple")):
                 links.pop("apple", None)
-            fields = ("title", "title_it", "author", "year", "genre", "predicted", "reason", "source", "cover", "minutes")
-            view.append({"key": key, **{name: item.get(name) for name in fields}, "links": links, **answer})
+            preferred, *others = book_links.reading_titles(item)
+            fields = ("author", "year", "genre", "predicted", "reason", "source", "cover", "minutes")
+            view.append({
+                "key": key, "title": preferred, "other_title": others[0] if others else None,
+                **{name: item.get(name) for name in fields}, "links": links, **answer,
+            })
     return view
 
 
@@ -84,7 +88,7 @@ def describe(key: str, suggestions: dict, books: dict, covers: dict, answers: di
         return {name: answers[key].get(name) for name in ("title", "author", "year", "cover")}
     for item in suggestions.get("items", []):
         if suggestion_key(item) == key:
-            return {"title": item.get("title_it") or item["title"], **{name: item.get(name) for name in ("author", "year", "cover")}}
+            return {"title": book_links.reading_titles(item)[0], **{name: item.get(name) for name in ("author", "year", "cover")}}
     goodreads_id = key.removeprefix("goodreads:")
     if goodreads_id in books:
         return {**{name: books[goodreads_id][name] for name in ("title", "author", "year")}, "cover": covers.get(goodreads_id)}

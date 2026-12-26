@@ -20,26 +20,30 @@ def cell(text: str) -> str:
     return text.replace("|", "/").replace("\n", " ")
 
 
-def link_cell(links: dict) -> str:
+def link_cell(links: dict, language: str) -> str:
     parts = [f"[Kindle]({links['kindle']})"]
     apple = links.get("apple")
     if book_links.affordable(apple):
         label = " gratis" if apple["price"] == 0 else f" {apple['price']:.2f} €".replace(".", ",")
+        if apple.get("language") == "it" and language == "en":
+            label += ", in italiano"
         parts.append(f"[Apple{label}]({apple['url']})")
     if "mlol" in links:
         parts.append(f"[MLOL]({links['mlol']})")
+    if "mlol_it" in links:
+        parts.append(f"[MLOL in italiano]({links['mlol_it']})")
     return " · ".join(parts)
 
 
 def row(item: dict) -> str:
-    title, original = item.get("title_it") or item["title"], item["title"]
-    name = title if title == original else f"{title} (*{original}*)"
+    title, *others = book_links.reading_titles(item)
+    name = f"{title} (*{others[0]}*)" if others else title
     if item.get("year"):
         name += f", {item['year']}"
     reason = item["reason"]
     if item.get("minutes"):
         reason += f" ({item['minutes'] // 60} h {item['minutes'] % 60:02d} min letti)"
-    return f"| {item['predicted']:.1f} | {cell(name)} | {cell(item['author'])} | {cell(reason)} | {link_cell(item['links'])} |"
+    return f"| {item['predicted']:.1f} | {cell(name)} | {cell(item['author'])} | {cell(reason)} | {link_cell(item['links'], book_links.reading_language(item))} |"
 
 
 def table(items: list[dict]) -> list[str]:
