@@ -59,7 +59,7 @@ def find_known(proposal: dict, work: dict | None, books: dict, works: dict) -> s
         if work and works.get(key) and works[key]["key"] == work["key"]:
             return key
         if surname(book["author"]) == surname(proposal["author"]) and any(
-            normalize(main_title(book["title"])) == normalize(main_title(title)) for title in titles(proposal)
+            normalize(main_title(known)) == normalize(main_title(title)) for known in titles(book) for title in titles(proposal)
         ):
             return key
     return None
@@ -89,8 +89,8 @@ def duplicate(proposal: dict, work: dict | None, accepted: list[dict]) -> str | 
 
 
 def add_answered(books: dict, works: dict, answers: dict) -> tuple[dict, dict]:
-    """Aggiunge alla libreria i libri letti, in lettura o scartati sul sito."""
-    answered = {key: answer for key, answer in answers.items() if answer["status"] not in (None, "to_read")}
+    """Aggiunge alla libreria i libri letti, in lettura, scartati o aggiunti a mano sul sito."""
+    answered = {key: answer for key, answer in answers.items() if answer["status"] not in (None, "to_read") or (answer["status"] and answer.get("language"))}
     keys = {key: {"key": f"/works/{key.split(':')[1]}"} for key in answered if key.startswith("openlibrary:")}
     return {**books, **answered}, {**works, **keys}
 

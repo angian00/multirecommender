@@ -36,6 +36,11 @@ def differences(answer: dict, book: dict) -> list[str]:
     return [name for name in changed if answer.get(name) is not None or name == "rating"]
 
 
+def still_to_read(answer: dict, book: dict) -> bool:
+    """Un libro aggiunto a mano non è tra i consigli: senza la risposta sparirebbe dalla pagina."""
+    return bool(answer.get("language")) and answer["status"] == "to_read" and book["status"] not in LIBRARY_STATUSES
+
+
 def reconcile(answers: dict, books: dict, works: dict, isbns: dict) -> tuple[dict, int]:
     """Svuota le risposte allineate e sposta sulla chiave Goodreads i libri che ora sono lì."""
     result, aligned = dict(answers), 0
@@ -48,14 +53,16 @@ def reconcile(answers: dict, books: dict, works: dict, isbns: dict) -> tuple[dic
         book, new_key = books[number], f"goodreads:{number}"
         empty = {name: None for name in COMPARED}
         if key != new_key:
-            if answer["status"] not in LIBRARY_STATUSES and book["status"] not in LIBRARY_STATUSES:
+            if answer["status"] not in LIBRARY_STATUSES and book["status"] not in LIBRARY_STATUSES and not still_to_read(answer, book):
                 continue  # ancora da leggere: resta tra i consigli
             result[key] = {**answer, **empty, **{name: None for name in ("mlol", *LINK_FORMATS)}, "moved_to": new_key}
-            if answer["status"] not in LIBRARY_STATUSES:
+            if answer["status"] not in LIBRARY_STATUSES and not still_to_read(answer, book):
                 answer = {**answer, **empty}
             previous = result.get(new_key, {})
             answer = {**previous, **{name: value for name, value in answer.items() if value is not None or name not in previous}}
-        if (answer["status"] or answer.get("category")) and not differences(answer, book):
+        if answer.get("language") and answer["status"] == "to_read" and book["status"] in LIBRARY_STATUSES:
+            answer = {**answer, **empty}  # nel frattempo l'ho letto: vale Goodreads
+        if not still_to_read(answer, book) and (answer["status"] or answer.get("category")) and not differences(answer, book):
             answer = {**answer, **empty}
             aligned += 1
         result[new_key] = answer

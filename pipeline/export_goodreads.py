@@ -79,7 +79,7 @@ def add_isbns(entries: list[dict], isbns: dict, suggestions: dict) -> None:
         key = entry["key"]
         if key in isbns:
             continue
-        language = languages.get(key, "en")
+        language = languages.get(key) or book_links.reading_language(entry["answer"])
         try:
             isbn = find_italian_isbn(entry["answer"]["title"], entry["answer"]["author"]) if language == "it" else None
             if not isbn:

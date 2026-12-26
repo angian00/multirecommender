@@ -24,7 +24,7 @@ export function parseLink(text) {
   throw new Error("Qui serve un link di MLOL o di Amazon");
 }
 
-const words = text => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+export const words = text => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 const titleWords = title => {
   const all = words(title.split(/[(:]/)[0]), useful = all.filter(word => !STOPWORDS.has(word));
   return useful.length ? useful : all;

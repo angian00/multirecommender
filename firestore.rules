@@ -25,9 +25,22 @@ service cloud.firestore {
       allow read, delete: if isOwner();
       allow create, update: if isOwner() && isBookAnswer(request.resource.data);
 
+      // Dati di un libro aggiunto a mano, che i consigli non contengono.
+      function isBook(answer) {
+        return answer.keys().hasAll(['title', 'title_it', 'author', 'year', 'cover', 'language'])
+          && answer.title is string && answer.title.size() > 0 && answer.title.size() <= 300
+          && answer.author is string && answer.author.size() > 0 && answer.author.size() <= 300
+          && (answer.title_it == null || (answer.title_it is string && answer.title_it.size() > 0 && answer.title_it.size() <= 300))
+          && (answer.year == null || (answer.year is int && answer.year >= -3000 && answer.year <= 2100))
+          && (answer.cover == null || (answer.cover is int && answer.cover > 0))
+          && answer.language in ['en', 'other'];
+      }
+
       // Uno stato nullo annulla la risposta precedente; mlol dice se il libro è nel catalogo del prestito digitale.
       function isBookAnswer(answer) {
-        return answer.keys().hasOnly(['key', 'status', 'rating', 'mlol', 'date_read', 'category', 'mlol_url', 'kindle_url', 'at'])
+        return answer.keys().hasOnly(['key', 'status', 'rating', 'mlol', 'date_read', 'category', 'mlol_url', 'kindle_url', 'at',
+            'title', 'title_it', 'author', 'year', 'cover', 'language'])
+          && (!answer.keys().hasAny(['title', 'title_it', 'author', 'year', 'cover', 'language']) || isBook(answer))
           && answer.keys().hasAll(['key', 'status', 'rating', 'mlol', 'date_read', 'category', 'at'])
           && answer.key.matches('goodreads:[0-9]+|kindle:[A-Z0-9]{10}|openlibrary:OL[0-9]+W|title:[a-z0-9-]{1,200}')
           && document == answer.key.replace(':', '_')

@@ -3,7 +3,9 @@
 Uso: python3 -m pipeline.books_online
 """
 
-from pipeline import book_answers, cloud, data_sync, goodreads, store
+import urllib.error
+
+from pipeline import book_answers, book_links, cloud, data_sync, goodreads, store
 from pipeline.book_answers import BookAnswerError
 
 ROOT = "apps/books"
@@ -14,6 +16,18 @@ def field(document: dict, name: str) -> str | int | None:
     return int(value["integerValue"]) if "integerValue" in value else value.get("stringValue")
 
 
+def add_apple(key: str) -> None:
+    """Cerca su Apple Books un libro appena aggiunto; se non risponde, il libro resta senza quel link."""
+    answers = store.load("book_answers")
+    try:
+        apple = book_links.find_apple(answers[key], book_links.load_cache())
+    except (urllib.error.URLError, TimeoutError, ValueError, KeyError) as error:
+        print(f"Apple Books non consultato per {key}: {error}")
+        return
+    answers[key]["apple"] = apple
+    store.save("book_answers", answers)
+
+
 def apply_answers(firestore: cloud.Firestore) -> list[dict]:
     """Registra le risposte in data/book_answers.json; restituisce i documenti da ritirare."""
     documents = sorted(firestore.read_all(f"{ROOT}/answers"), key=lambda document: document["updateTime"])
@@ -21,7 +35,10 @@ def apply_answers(firestore: cloud.Firestore) -> list[dict]:
         key = field(document, "key")
         try:
             answer = {name: field(document, name) for name in book_answers.FIELDS}
-            book_answers.record(key, answer, document["updateTime"][:10])
+            details = {name: field(document, name) for name in book_answers.DETAILS} if field(document, "title") else None
+            book_answers.record(key, answer, document["updateTime"][:10], details)
+            if details and answer["status"] == "to_read" and key in store.load("book_answers"):
+                add_apple(key)
         except BookAnswerError as error:
             print(f"Risposta scartata per {key}: {error}")
     print(f"Risposte sui libri registrate: {len(documents)}")

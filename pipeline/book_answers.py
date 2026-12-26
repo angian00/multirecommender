@@ -30,6 +30,9 @@ LINK_FORMATS = {
         r"https://(www\.amazon\.(it|com|co\.uk|de|fr|es)/dp/[A-Z0-9]{10}|(amzn\.eu|amzn\.to|a\.co)/[A-Za-z0-9/]{1,60})"
     ),
 }
+# Dati dei libri aggiunti a mano sul sito: language è "en" o "other"; apple si cerca alla registrazione.
+DETAILS = ("title", "title_it", "author", "year", "cover", "language")
+MAX_TEXT = 300
 FIELDS = ("status", "rating", "mlol", "date_read", "category", *LINK_FORMATS)
 
 
@@ -76,6 +79,30 @@ def validate(key: str, answer: dict) -> None:
             raise BookAnswerError("link non valido")
 
 
+def validate_details(details: dict) -> None:
+    texts = [details.get("title"), details.get("author"), *filter(lambda text: text is not None, [details.get("title_it")])]
+    if not all(isinstance(text, str) and 0 < len(text.strip()) <= MAX_TEXT for text in texts) or details.get("language") not in ("en", "other"):
+        raise BookAnswerError("titolo, autore o lingua mancanti")
+    if any(details.get(name) is not None and type(details[name]) is not int for name in ("year", "cover")):
+        raise BookAnswerError("anno o copertina non validi")
+
+
+def added_card(key: str, answer: dict) -> dict:
+    """Un libro da leggere che non è tra i consigli, nel formato della pagina."""
+    preferred, *others = book_links.reading_titles(answer)
+    links = {
+        "kindle": book_links.kindle_search(preferred, answer["author"]),
+        "mlol": book_links.mlol_search(answer.get("title_it") or answer["title"], answer["author"]),
+    }
+    if book_links.affordable(answer.get("apple")):
+        links["apple"] = answer["apple"]
+    return {
+        "key": key, "title": preferred, "other_title": others[0] if others else None, "original_english": answer.get("language") == "en",
+        **{name: answer.get(name) for name in ("author", "year", "cover", "category")},
+        "summary": None, "predicted": None, "reason": None, "minutes": None, "source": "added", "links": links, **state(answer),
+    }
+
+
 def state(answer: dict | None) -> dict:
     return {name: (answer or {}).get(name) for name in FIELDS if name != "category"}
 
@@ -101,7 +128,10 @@ def suggestions_view(suggestions: dict, answers: dict, books: dict) -> list[dict
                 **{name: item.get(name) for name in fields}, "links": links, **answer,
                 **({"category": answers[key]["category"]} if answers.get(key, {}).get("category") else {}),
             })
-    return view
+    suggested = {suggestion_key(item) for item in suggestions.get("items", [])}
+    added = [(key, answer) for key, answer in answers.items() if answer["status"] == "to_read" and not answer.get("moved_to") and key not in suggested]
+    added.sort(key=lambda entry: entry[1]["date"], reverse=True)
+    return [added_card(key, answer) for key, answer in added] + view
 
 
 def library_view(books: dict, covers: dict, answers: dict) -> list[dict]:
@@ -116,7 +146,10 @@ def library_view(books: dict, covers: dict, answers: dict) -> list[dict]:
     }
     for key, answer in answers.items():
         known = {name: value for name, value in answer.items() if value is not None or name == "rating"}
+        for name in ("title_it", "language", "apple"):
+            known.pop(name, None)
         if answer["status"]:
+            known["title"] = book_links.reading_titles(answer)[0]
             card = {"year": None, "cover": None, "date_read": None, **cards.get(key, {}), **known}
             cards[key] = {**card, "date": card["date_read"] or answer["date"]}
         elif key in cards:
@@ -129,7 +162,8 @@ def describe(key: str, suggestions: dict, books: dict, covers: dict, answers: di
     """Titolo e autore da conservare con la risposta, perché i consigli cambiano nel tempo."""
     if key in answers:
         category = answers[key].get("category") or shelf_category(books.get(key.removeprefix("goodreads:"), {"shelves": []}))
-        return {**{name: answers[key].get(name) for name in ("title", "author", "year", "cover")}, "category": category}
+        return {**{name: answers[key].get(name) for name in ("title", "author", "year", "cover")}, "category": category,
+                **{name: answers[key][name] for name in ("title_it", "language", "apple") if name in answers[key]}}
     for item in suggestions.get("items", []):
         if suggestion_key(item) == key:
             return {"title": book_links.reading_titles(item)[0], **{name: item.get(name) for name in ("author", "year", "cover", "category")}}
@@ -139,11 +173,14 @@ def describe(key: str, suggestions: dict, books: dict, covers: dict, answers: di
     return None
 
 
-def record(key: str, answer: dict, date: str) -> None:
-    """answer contiene FIELDS; date è il giorno della risposta, date_read quello di fine lettura."""
+def record(key: str, answer: dict, date: str, details: dict | None = None) -> None:
+    """answer contiene FIELDS, details i dati di un libro aggiunto a mano; date è il giorno della risposta, date_read quello di fine lettura."""
     answers = store.load("book_answers")
     key = answers.get(key, {}).get("moved_to") or key
     book = describe(key, store.load("book_suggestions"), store.load("books"), store.load("book_covers"), answers)
+    if details:
+        validate_details(details)
+        book = {"category": None, **(book or {}), **{name: details.get(name) for name in DETAILS}}
     if not book:
         raise BookAnswerError("libro sconosciuto")
     answer = {name: answer.get(name) for name in FIELDS}

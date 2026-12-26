@@ -13,7 +13,8 @@
   header .group { align-items: center; gap: 14px; }
   .wide { grid-column: 1 / -1; } .wide h3 { padding-right: 84px; }
   .choices { display: flex; flex-direction: column; gap: 8px; } .choices button { text-align: left; }
-  .paste { display: flex; gap: 6px; } .paste input { flex: 1; min-width: 0; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; min-height: 44px; }
+  .paste { display: flex; gap: 6px; } .paste input { flex: 1; } .paste input, .fields input { min-width: 0; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; min-height: 44px; }
+  .fields { display: grid; gap: 10px; } .fields label { display: grid; gap: 4px; } .result { display: grid; grid-template-columns: 44px 1fr; gap: 10px; align-items: center; } .result .poster { width: 44px; height: 64px; min-height: 0; object-fit: cover; } .result .no-cover { padding: 2px; font-size: 0; }
   .no-cover { display: flex; align-items: center; justify-content: center; padding: 8px; text-align: center; color: var(--muted); font-size: .8rem; overflow-wrap: anywhere; }
 </style>
 </head>
@@ -21,7 +22,7 @@
 <main>
   <header>
     <h1>Cosa leggo</h1>
-    <span class="group"><button id="bookmark">Salva link da altri siti</button><a class="home" href="/">Film e serie</a></span>
+    <span class="group"><button id="add" disabled>Aggiungi libro</button><button id="bookmark">Salva link da altri siti</button><a class="home" href="/">Film e serie</a></span>
   </header>
   <div class="filters">
     <div class="group" id="views" role="group" aria-label="Elenco"></div>
@@ -39,15 +40,16 @@
 <dialog id="dialog" aria-labelledby="detail-title"><button id="close">Chiudi</button><div class="detail" id="detail"></div></dialog>
 <div id="toast" role="status" hidden><span></span><button>Annulla</button></div>
 <script type="module">
+import { findKnown, manualKey, parseBook, searchBooks } from "/book-add.js";
 import { SERVICES, bookmarklet, candidates, parseLink } from "/book-links.js";
-import { answer, libraryLoaded, load, loadLibrary, readBooks, start, suggestions, today } from "/backend-books.js";
+import { addedItem, answer, libraryLoaded, load, loadLibrary, readBooks, start, suggestions, today } from "/backend-books.js";
 
 const $ = id => document.getElementById(id);
 const PAGE_SIZE = 48;
 const GOODREADS_DAYS = 90;
 const SEARCH_MEMORY = 2 * 60 * 60 * 1000; // due ore
 const VIEWS = [["all", "Consigliati"], ["to_read", "Da leggere"], ["library", "Già letti"]];
-const SOURCES = { "": "Tutte le provenienze", kindle: "Già miei su Kindle", list: "Dalla mia lista", goodreads: "Da Goodreads", new: "Proposte nuove" };
+const SOURCES = { "": "Tutte le provenienze", kindle: "Già miei su Kindle", list: "Dalla mia lista", goodreads: "Da Goodreads", added: "Aggiunti da me", new: "Proposte nuove" };
 const PLACES = {
   "": ["Ovunque", () => true],
   apple: ["Apple Books sotto i 10 €", item => item.links.apple],
@@ -70,7 +72,7 @@ const score = value => value.toLocaleString("it", { minimumFractionDigits: 1, ma
 const euro = value => value ? value.toLocaleString("it", { style: "currency", currency: "EUR" }) : "gratis";
 const isLibrary = () => filters.view === "library";
 // Anche i libri della mia lista e di Goodreads sono già "da leggere", senza doverli segnare di nuovo.
-const wanted = item => item.status === "to_read" || ["list", "goodreads"].includes(item.source);
+const wanted = item => item.status === "to_read" || ["list", "goodreads", "added"].includes(item.source);
 const found = item => !search || plain([item.title, item.other_title ?? "", item.author].join(" ")).includes(search);
 const year = value => value < 0 ? `${-value} a.C.` : value;
 
@@ -124,7 +126,7 @@ function card(item) {
     make("div", {},
       make("h2", { textContent: item.title }),
       make("p", { className: "muted small", textContent: [item.author, year(item.year), item.category].filter(Boolean).join(" · ") }),
-      make("p", { className: "small score", textContent: suggested ? `Voto previsto ${score(item.predicted)}` : verdict(item) }),
+      make("p", { className: "small score", textContent: suggested ? (item.predicted ? `Voto previsto ${score(item.predicted)}` : SOURCES[item.source]) : verdict(item) }),
       suggested && item.reason ? make("p", { className: "small reason", textContent: item.reason }) : null,
       suggested ? make("p", { className: "where", textContent: places(item) }) : null));
 }
@@ -225,11 +227,12 @@ function openAssign(parsed, pageTitle) {
     show(wanted ? books.filter(item => plain([item.title, item.other_title ?? "", item.author].join(" ")).includes(wanted)).slice(0, 8) : proposed);
   };
   show(proposed);
+  const fresh = make("button", { textContent: "È un libro nuovo: aggiungilo", onclick: () => openAdd(parsed.url, pageTitle) });
   $("detail").replaceChildren(make("div", { className: "wide" },
     make("h3", { id: "detail-title", textContent: `A quale libro va il link ${SERVICES[parsed.service]}?` }),
     make("p", { className: "muted", textContent: pageTitle.slice(0, 150) }),
     proposed.length ? null : make("p", { textContent: "Non ho riconosciuto il libro: cercalo qui sotto." }),
-    list, searchBox));
+    list, searchBox, fresh));
   $("dialog").showModal();
 }
 
@@ -237,10 +240,103 @@ async function assignFromBookmark(hash) {
   const parameters = new URLSearchParams(hash.slice(1));
   if (!parameters.has("link")) return;
   try {
-    const parsed = parseLink(parameters.get("link"));
+    const address = parameters.get("link"), pageTitle = parameters.get("title") ?? "";
+    // Fuori da MLOL e Amazon non c'è un link da salvare: la pagina serve ad aggiungere il libro.
+    if (!parseBook(address).link) { await openAdd(address, pageTitle); return; }
+    const parsed = parseLink(address);
     await loadLibrary();
-    openAssign(parsed, parameters.get("title") ?? "");
+    openAssign(parsed, pageTitle);
   } catch (error) { toast(error.message); }
+}
+
+// Aggiunge un libro ai "da leggere": da titolo e autore, da un ISBN o dall'indirizzo di una pagina.
+async function openAdd(address = "", pageTitle = "") {
+  try { await loadLibrary(); } catch (error) { toast(error.message); return; }
+  const input = make("input", { type: "text", value: address, placeholder: "Titolo e autore, ISBN o link", ariaLabel: "Titolo e autore, ISBN o link", autocomplete: "off" });
+  const status = make("p", { className: "small muted", ariaLive: "polite" }), results = make("div", { className: "choices" });
+  const manual = make("button", { type: "button", textContent: "Scrivilo a mano", hidden: true });
+  let link = null, page = pageTitle, latest = 0;
+  const run = async () => {
+    const current = ++latest;
+    results.replaceChildren();
+    manual.hidden = true;
+    try {
+      const parsed = parseBook(input.value, page);
+      // Il link resta valido anche se poi si corregge la ricerca scrivendo titolo e autore.
+      if (/https?:\/\//.test(input.value)) link = parsed.link;
+      page = "";
+      const saving = link ? `Salverò anche il link ${SERVICES[link.service]}. ` : "";
+      manual.onclick = () => openNew({ key: null, title: parsed.text, author: "" }, link);
+      if (!parsed.queries.length) {
+        status.textContent = saving + (link || input.value.trim() ? "Questo indirizzo non contiene il titolo: scrivi qui sopra titolo e autore." : "Scrivi almeno il titolo.");
+        if (link) { input.value = ""; input.focus(); }
+        return;
+      }
+      status.textContent = "Cerco su Open Library…";
+      const found = await searchBooks(parsed.queries);
+      if (current !== latest) return;
+      status.textContent = saving + (found.length ? "Tocca il libro giusto." : "Non l'ho trovato: prova con altre parole, o scrivilo a mano.");
+      if (!found.length && parsed.text) input.value = parsed.text;
+      const mine = [...suggestions(), ...readBooks()];
+      results.replaceChildren(...found.map(book => {
+        const known = findKnown(book, mine);
+        const note = !known ? "" : ["read", "reading", "abandoned"].includes(known.status) ? `Ce l'hai già: ${verdict(known)}` : wanted(known) ? "Già tra i libri da leggere" : "Già tra i consigliati";
+        return make("button", { type: "button", className: "result", onclick: () => known ? addKnown(known, link) : openNew(book, link) }, cover(book, "S"),
+          make("div", {}, make("strong", { textContent: book.title_it ?? book.title }),
+            make("div", { className: "small muted", textContent: [book.title_it ? book.title : "", book.author, year(book.year)].filter(Boolean).join(" · ") }),
+            note ? make("div", { className: "small score", textContent: note }) : null));
+      }));
+    } catch (error) { if (current === latest) status.textContent = error.message; }
+    manual.hidden = false;
+  };
+  const form = make("form", { className: "paste", onsubmit: event => { event.preventDefault(); run(); } }, input, make("button", { textContent: "Cerca" }));
+  $("detail").replaceChildren(make("div", { className: "wide" },
+    make("h3", { id: "detail-title", textContent: "Aggiungi un libro da leggere" }),
+    make("p", { className: "small muted", textContent: "Vanno bene i link di MLOL, Amazon, Open Library, Goodreads e di molte librerie online." }),
+    form, status, results, make("div", {}, manual)));
+  if (!$("dialog").open) $("dialog").showModal();
+  $("dialog").scrollTop = 0;
+  input.focus();
+  if (address) await run();
+}
+
+// Il libro c'è già: gli si assegna il link e, se era solo un consiglio, passa ai "da leggere".
+function addKnown(item, link) {
+  const read = ["read", "reading", "abandoned"].includes(item.status);
+  const changes = { ...(link ? linkChanges(link) : {}), ...(read || wanted(item) ? {} : { status: "to_read" }) };
+  if (Object.keys(changes).length) saveLink(item, changes, changes.status ? "da leggere" : `link ${SERVICES[link.service]} salvato`);
+  else openDetail(item);
+}
+
+function openNew(book, link) {
+  const text = (value, required) => make("input", { type: "text", value: value ?? "", required, maxLength: 300, autocomplete: "off" });
+  const title = text(book.title, true), italian = text(book.title_it, false), author = text(book.author, true);
+  const published = make("input", { type: "number", value: book.year ?? "", min: -3000, max: 2100, step: 1 });
+  const choice = (entries, value) => { const select = make("select", { required: true }, ...[["", "Scegli…"], ...entries].map(([value, textContent]) => make("option", { value, textContent }))); select.value = value ?? ""; return select; };
+  const language = choice([["en", "Inglese"], ["other", "Italiano o altra lingua"]], book.language), category = choice(categories.map(name => [name, name]));
+  const field = (label, control) => make("label", {}, make("span", { className: "small", textContent: label }), control);
+  const save = async event => {
+    event.preventDefault();
+    const details = { title: title.value.trim(), title_it: italian.value.trim() || null, author: author.value.trim(), year: published.value ? Number(published.value) : null, cover: book.cover ?? null, language: language.value };
+    if (details.title_it?.toLowerCase() === details.title.toLowerCase()) details.title_it = null;
+    const key = book.key ?? manualKey(details.title, details.author);
+    if (!details.title || !details.author || key === "title:") { toast("Servono titolo e autore, in caratteri latini"); return; }
+    const known = findKnown({ key, ...details }, [...suggestions(), ...readBooks()]);
+    if (known) { addKnown(known, link); return; }
+    const item = addedItem(key, details);
+    if (await send(item, { status: "to_read", category: category.value, ...(link ? linkChanges(link) : {}) }, `${item.title}: aggiunto ai libri da leggere`)) {
+      search = $("search").value = "";
+      update({ view: "to_read", source: "", where: "", category: "" });
+    }
+  };
+  $("detail").replaceChildren(make("div", { className: "wide" },
+    make("h3", { id: "detail-title", textContent: "Aggiungi ai libri da leggere" }),
+    make("form", { className: "fields", onsubmit: save },
+      field("Titolo originale", title), field("Titolo italiano, se diverso", italian), field("Autore", author), field("Anno", published),
+      field("Scritto in", language), field("Categoria", category),
+      link ? make("p", { className: "small muted", textContent: `Con il link ${SERVICES[link.service]} che hai incollato.` }) : null,
+      make("button", { textContent: "Aggiungi" }))));
+  $("dialog").scrollTop = 0;
 }
 
 // Ogni tre mesi ricorda di allineare Goodreads, se c'è qualcosa da portare o un export vecchio.
@@ -260,7 +356,7 @@ function openBookmarkHelp() {
   const steps = items => make("ol", {}, ...items.map(textContent => make("li", { textContent })));
   $("detail").replaceChildren(make("div", { className: "wide" },
     make("h3", { id: "detail-title", textContent: "Salva link da MLOL e Amazon" }),
-    make("p", { textContent: "Il segnalibro assegna a un libro la pagina di MLOL o di Amazon che stai guardando. Si installa una volta per dispositivo; poi, sulla pagina del libro, basta toccarlo." }),
+    make("p", { textContent: "Il segnalibro assegna a un libro la pagina di MLOL o di Amazon che stai guardando. Se il libro è nuovo, lo aggiunge a quelli da leggere: in questo caso funziona anche da Goodreads e altri siti. Si installa una volta per dispositivo; poi, sulla pagina del libro, basta toccarlo." }),
     make("strong", { textContent: "Su iPad, con Safari" }),
     steps(["Tocca “Copia il codice” qui sotto.", "Aggiungi questa pagina ai segnalibri, con il nome “Salva in Cosa leggo”.", "Apri i segnalibri, tocca Modifica, scegli quello appena creato e sostituisci l'indirizzo con il codice copiato."]),
     copy, box,
@@ -310,7 +406,7 @@ function openDetail(item) {
     make("div", {},
       make("h3", { id: "detail-title", textContent: item.title }),
       make("p", { className: "muted", textContent: facts.filter(Boolean).join(" · ") }),
-      make("p", { textContent: read ? [verdict(item), item.date_read ? `finito il ${new Date(item.date_read).toLocaleDateString("it", { dateStyle: "long" })}` : ""].filter(Boolean).join(" · ") : [`Voto previsto ${score(item.predicted)} su 5`, SOURCES[item.source], item.status ? STATUS_LABELS[item.status] : ""].filter(Boolean).join(" · ") }),
+      make("p", { textContent: read ? [verdict(item), item.date_read ? `finito il ${new Date(item.date_read).toLocaleDateString("it", { dateStyle: "long" })}` : ""].filter(Boolean).join(" · ") : [item.predicted ? `Voto previsto ${score(item.predicted)} su 5` : "", SOURCES[item.source], item.status ? STATUS_LABELS[item.status] : ""].filter(Boolean).join(" · ") }),
       item.summary ? make("p", { textContent: item.summary }) : null,
       !read && item.reason ? make("p", { className: "small", textContent: `Perché te lo consiglio: ${item.reason}` }) : null,
       minutes ? make("p", { className: "small muted", textContent: minutes }) : null,
@@ -357,6 +453,7 @@ const send = (item, changes, message) => attempt(async () => {
 for (const id of ["source", "where", "category", "sort"]) $(id).onchange = event => update({ [id]: event.target.value });
 $("search").oninput = event => { search = plain(event.target.value.trim()); limit = PAGE_SIZE; render(); };
 $("more").onclick = () => { limit += PAGE_SIZE; render(); };
+$("add").onclick = () => openAdd();
 $("bookmark").onclick = openBookmarkHelp;
 $("close").onclick = () => $("dialog").close();
 $("dialog").onclick = event => { if (event.target === $("dialog")) $("dialog").close(); };
@@ -372,6 +469,7 @@ start(async () => {
   ({ generated = "", categories = [] } = published);
   remindGoodreads(published.goodreads);
   if (!categories.includes(filters.category)) filters.category = "";
+  $("add").disabled = false;
   render();
   if (isLibrary()) await openLibrary();
   const hash = incoming;

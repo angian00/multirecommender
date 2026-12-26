@@ -56,6 +56,18 @@ class GoodreadsTest(unittest.TestCase):
         answers = {"goodreads:2": answer("Persuasion", "read", rating=5, category="classics")}
         self.assertEqual(goodreads.reconcile(answers, books, {}, {}), (answers, 0))
 
+    def test_added_book_stays_to_read_until_it_is_read(self):
+        answers = {"openlibrary:OL1W": answer("Lady Susan", "to_read", category="classics", language="en", title_it=None)}
+        books = {"9": book("Lady Susan", "to_read")}
+        for _ in range(2):  # anche un secondo import non deve farlo sparire
+            answers = goodreads.reconcile(answers, books, {}, {})[0]
+            view = book_answers.suggestions_view({"items": []}, answers, books)
+            self.assertEqual([(item["key"], item["status"]) for item in view], [("goodreads:9", "to_read")])
+        books["9"].update(status="read", rating=4)
+        answers = goodreads.reconcile(answers, books, {}, {})[0]
+        self.assertEqual(book_answers.suggestions_view({"items": []}, answers, books), [])
+        self.assertEqual(book_answers.library_view(books, {}, answers)[0]["rating"], 4)
+
     def test_moved_or_read_books_leave_the_suggestions(self):
         item = {"title": "Lady Susan", "author": "Jane Austen", "links": {}, "predicted": 4, "reason": ""}
         suggestions = {"items": [{**item, "source": "new", "open_library": "/works/OL1W"}, {**item, "source": "goodreads", "goodreads_id": "3"}]}

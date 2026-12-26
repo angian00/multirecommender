@@ -95,6 +95,30 @@ class BookAnswersTest(unittest.TestCase):
             with self.assertRaises(book_answers.BookAnswerError):
                 book_answers.record("goodreads:6", bad, "2026-12-26")
 
+    def test_book_added_by_hand(self):
+        added = document("openlibrary:OL7W", "to_read", category="fiction")
+        added["fields"].update({
+            "title": {"stringValue": "Das Schloss"}, "title_it": {"stringValue": "Il castello"}, "author": {"stringValue": "Franz Kafka"},
+            "year": {"integerValue": "1926"}, "cover": {"nullValue": None}, "language": {"stringValue": "other"},
+        })
+        wrong = document("openlibrary:OL8W", "to_read", category="fiction")
+        wrong["fields"]["title"] = {"stringValue": "Senza autore"}
+        firestore = MagicMock()
+        firestore.read_all.return_value = [added, wrong]
+        with patch.object(books_online.book_links, "find_apple", return_value={"url": "a", "price": 3}):
+            books_online.apply_answers(firestore)
+        suggested, _ = self.views()
+        self.assertNotIn("openlibrary:OL8W", suggested)
+        card = suggested["openlibrary:OL7W"]
+        self.assertEqual((card["title"], card["other_title"], card["source"], card["links"]["apple"]["price"]), ("Il castello", "Das Schloss", "added", 3))
+        books, works = book_suggestions.add_answered({}, {}, store.load("book_answers"))
+        self.assertTrue(book_suggestions.already_known({"title": "Il castello", "author": "Franz Kafka"}, None, books, works))
+        # Il voto dato in seguito non perde i dati del libro.
+        book_answers.record("openlibrary:OL7W", {"status": "read", "rating": 4}, "2026-12-27")
+        suggested, library = self.views()
+        self.assertNotIn("openlibrary:OL7W", suggested)
+        self.assertEqual((library["openlibrary:OL7W"]["title"], library["openlibrary:OL7W"]["category"]), ("Il castello", "fiction"))
+
     def test_key_without_open_library(self):
         self.assertEqual(book_answers.suggestion_key({**NEW, "open_library": None}), "title:down-there-david-goodis")
 
