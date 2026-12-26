@@ -115,7 +115,23 @@ Pagina `/libri` sullo stesso sito dei film (https://cosa-guardo-angian.web.app/l
 - **Filtri**: provenienza, dove leggerlo (Apple Books sotto i 10 euro, trovati su MLOL, MLOL da controllare), genere, ricerca per titolo o autore.
 - **Risposte**: voto da 1 a 5, letto senza voto, in lettura, abbandonato, da leggere, non mi interessa, esito MLOL.
 
-Le risposte restano in Firestore (`apps/books/answers`) fino all'aggiornamento notturno: `python3 -m pipeline.books_online` le registra in `data/book_answers.json`, nel repository privato, e ripubblica consigli e libreria. Prevalgono sui dati di Goodreads, che non permette di scriverle in automatico, e contano nella generazione successiva: un libro letto o scartato non viene riproposto.
+Le risposte restano in Firestore (`apps/books/answers`) fino all'aggiornamento notturno: `python3 -m pipeline.books_online` le registra in `data/book_answers.json`, nel repository privato, e ripubblica consigli e libreria. Prevalgono sui dati di Goodreads e contano nella generazione successiva: un libro letto o scartato non viene riproposto.
+
+### Allineamento periodico con Goodreads
+
+Goodreads non ha un'API, ma permette di esportare e importare un CSV a mano. Ogni tre mesi, o quando le risposte nuove sono molte:
+
+1. scarico l'export da Goodreads e lo importo (`pipeline.import_goodreads`), così entrano anche i voti dati lì;
+2. un comando prepara un CSV con le sole risposte date sul sito e non ancora su Goodreads: libro, ISBN, voto, scaffale, data;
+3. carico il CSV nella pagina di importazione di Goodreads;
+4. un secondo export conferma che cosa è arrivato: solo allora una risposta risulta allineata.
+
+Da chiarire prima di costruirlo:
+
+- Goodreads abbina i libri per ISBN, che per i libri nuovi manca nei miei dati: va aggiunto alla verifica su Open Library.
+- Non è documentato se l'importazione aggiorni il voto di un libro già presente: si prova con due o tre libri.
+- "Abbandonato" e "non mi interessa" non hanno uno stato standard: il primo può diventare uno scaffale, il secondo resta solo nei miei dati.
+- Se un voto è diverso nei due posti, vince il più recente. L'export non riporta la data del voto, quindi si confronta con l'export precedente.
 
 ## Tappe
 
@@ -123,4 +139,5 @@ Le risposte restano in Firestore (`apps/books/answers`) fino all'aggiornamento n
 2. **Prima selezione** (fatta): proposte verificate e prova cieca.
 3. **Interfaccia** online (fatta).
 4. **Riscontro** dalle risposte sul sito: quali proposte mi interessano davvero.
-5. **Hardcover**, solo se migliora le previsioni.
+5. **Allineamento con Goodreads**, ogni tre mesi.
+6. **Hardcover**, solo se migliora le previsioni.
