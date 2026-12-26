@@ -114,6 +114,33 @@ def row(entry: dict, isbn: str | None) -> dict:
     }
 
 
+def extra_categories(entry: dict) -> list[str]:
+    """Gli scaffali da togliere: l'import di Goodreads ne aggiunge, ma non ne toglie."""
+    wanted = entry["answer"].get("category")
+    return [shelf for shelf in entry["book"]["shelves"] if wanted and shelf in CATEGORIES and shelf != wanted]
+
+
+def uploadable(entry: dict) -> list[str]:
+    """Le modifiche a un libro già presente che il caricamento può fare."""
+    if not entry["book"]["isbn"]:
+        return []
+    missing = entry["answer"].get("category") not in entry["book"]["shelves"]
+    changes = [name for name in entry["changes"] if name != "category" or missing]
+    return [] if changes == ["date_read"] else changes
+
+
+def manual_tasks(entry: dict) -> list[str]:
+    answer, tasks = entry["answer"], []
+    if not entry["book"]["isbn"]:
+        tasks += [f"{LABELS[name]} {answer[name]}" for name in entry["changes"] if name != "date_read"]
+    if extra := extra_categories(entry):
+        tasks.append(f"togliere lo scaffale {', '.join(extra)}")
+    # Nella prova del 26/12/2026 la data caricata non è arrivata.
+    if "date_read" in entry["changes"]:
+        tasks.append(f"data di fine lettura {answer['date_read']}")
+    return tasks
+
+
 def write_csv(name: str, rows: list[dict]) -> None:
     path = OUTPUT_DIR / name
     path.unlink(missing_ok=True)  # un file vecchio non deve sembrare ancora da caricare
@@ -136,24 +163,25 @@ def main() -> None:
     add_isbns(groups["new"], isbns, store.load("book_suggestions"))
     without_isbn = [entry for entry in groups["new"] if entry["key"] not in isbns]
     new = [entry for entry in groups["new"] if entry["key"] in isbns][: args.limit]
-    changed = groups["changed"][: args.limit]
+    changed = [entry for entry in groups["changed"] if uploadable(entry)][: args.limit]
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     print("File da caricare su https://www.goodreads.com/review/import:")
     write_csv("nuovi.csv", [row(entry, isbns[entry["key"]]) for entry in new])
     write_csv("cambiati.csv", [row(entry, entry["book"]["isbn"]) for entry in changed])
     if not new and not changed:
-        print("  nessuno: Goodreads è già allineato")
+        print("  nessuno")
     for entry in changed:
-        print(f"    cambia {', '.join(LABELS[name] for name in entry['changes'])}: {entry['book']['title']}")
-    by_hand = [(entry, f"https://www.goodreads.com/book/show/{entry['goodreads_id']}") for entry in changed if not entry["book"]["isbn"]]
-    by_hand += [(entry, "https://www.goodreads.com/search?q=" + urllib.parse.quote_plus(f"{entry['answer']['title']} {entry['answer']['author']}"))
-                for entry in without_isbn + groups["manual"]]
-    if by_hand:
-        print("Da fare o controllare a mano (senza ISBN, abbandonati o non interessanti):")
-        for entry, link in by_hand:
+        print(f"    cambia {', '.join(LABELS[name] for name in uploadable(entry))}: {entry['book']['title']}")
+    if groups["changed"] or without_isbn or groups["manual"]:
+        print("Da fare a mano:")
+        for entry in groups["changed"]:
+            if tasks := manual_tasks(entry):
+                print(f"  {entry['book']['title']}: {'; '.join(tasks)} https://www.goodreads.com/book/show/{entry['goodreads_id']}")
+        for entry in without_isbn + groups["manual"]:
             answer = entry["answer"]
-            print(f"  {answer['title']}: {answer['status'] or 'categoria'} {answer['rating'] or ''} {link}")
+            search = urllib.parse.quote_plus(f"{answer['title']} {answer['author']}")
+            print(f"  {answer['title']}: {answer['status'] or 'categoria'} {answer['rating'] or ''} https://www.goodreads.com/search?q={search}")
 
 
 if __name__ == "__main__":

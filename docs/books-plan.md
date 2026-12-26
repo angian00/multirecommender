@@ -142,7 +142,12 @@ Regole (`pipeline/goodreads.py`):
 - per i libri nuovi l'ISBN si cerca nella lingua in cui leggo il libro: su SBN per le edizioni italiane, altrimenti su Open Library;
 - "abbandonato" non ha uno stato standard su Goodreads: si fa a mano. "Non mi interessa" resta solo nei miei dati.
 
-**Da provare**: non è documentato se l'importazione di Goodreads aggiorni i libri già presenti. La prima volta conviene usare `--limit 2` e controllare il risultato. Se non li aggiorna, `cambiati.csv` serve come elenco delle modifiche da fare a mano.
+Che cosa fa davvero l'importazione di Goodreads, visto con un primo caricamento di tre libri il 26/12/2026:
+
+- aggiunge i libri nuovi, con voto e categoria giusti;
+- ai libri già presenti aggiunge lo scaffale indicato, ma non toglie quelli vecchi: chi ha già un'altra categoria va corretto a mano;
+- la data di fine lettura del libro nuovo non è arrivata: le date si elencano tra le cose da fare a mano. Finché non sono su Goodreads, resta valida quella registrata sul sito;
+- da verificare: se aggiorna stato e voto dei libri già presenti.
 
 ## Tappe
 
@@ -150,5 +155,5 @@ Regole (`pipeline/goodreads.py`):
 2. **Prima selezione** (fatta): proposte verificate e prova cieca.
 3. **Interfaccia** online (fatta).
 4. **Riscontro** dalle risposte sul sito: quali proposte mi interessano davvero.
-5. **Allineamento con Goodreads**, ogni tre mesi: pronto, da provare con un primo caricamento.
+5. **Allineamento con Goodreads**, ogni tre mesi: provato con un primo caricamento.
 6. **Hardcover**, solo se migliora le previsioni.

@@ -93,6 +93,17 @@ class GoodreadsTest(unittest.TestCase):
             self.assertEqual(export_goodreads.find_italian_isbn("Il castello", "Franz Kafka"), "9788804485995")
         self.assertEqual(sbn.call_count, 2)
 
+    def test_what_the_upload_cannot_do_is_listed_by_hand(self):
+        def check(changes, shelves, isbn="9780000000001", **fields):
+            entry = {"changes": changes, "answer": answer("Emma", **fields), "book": book("Emma", shelves=shelves, isbn=isbn)}
+            return export_goodreads.uploadable(entry), export_goodreads.manual_tasks(entry)
+
+        self.assertEqual(check(["category"], [], category="romance"), (["category"], []))
+        self.assertEqual(check(["category"], ["classics", "romance"], category="romance"), ([], ["togliere lo scaffale classics"]))
+        self.assertEqual(check(["category"], ["classics"], category="romance"), (["category"], ["togliere lo scaffale classics"]))
+        self.assertEqual(check(["date_read"], ["classics"], date_read="2026-12-20"), ([], ["data di fine lettura 2026-12-20"]))
+        self.assertEqual(check(["category"], [], isbn=None, category="romance"), ([], ["categoria romance"]))
+
     def test_csv_row_keeps_what_does_not_change(self):
         entry = {"goodreads_id": "2", "answer": answer("Persuasion", category="romance"),
                  "book": book("Persuasion", rating=3, shelves=("classics", "found-ebook"), date_read="2014-05-06", isbn="9780000000001")}
