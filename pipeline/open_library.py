@@ -104,4 +104,5 @@ def enrich(books: dict[str, dict]) -> dict[str, dict | None]:
 
 if __name__ == "__main__":
     result = enrich(store.load("books"))
+    store.save("book_covers", {key: work["cover_i"] for key, work in result.items() if work and work.get("cover_i")}, allow_shrink=True)
     print(f"Libri trovati su Open Library: {sum(work is not None for work in result.values())} su {len(result)}")

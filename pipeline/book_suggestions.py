@@ -2,9 +2,15 @@
 
 Uso: python3 -m pipeline.book_suggestions data/book_proposals.json
 
-Ogni proposta ha: title (originale), title_it, author, year, genre, predicted (1-5), reason.
-Un libro è accettato solo se esiste su Open Library con quell'autore e se non è già
-stato letto, neppure in traduzione o in un'altra edizione.
+Ogni proposta ha predicted (1-5), reason e source:
+- "kindle": ebook già acquistato, indicato da asin;
+- "goodreads": libro già segnato da leggere, indicato da goodreads_id;
+- "list": libro della lista personale, con title (originale), title_it, author, year, genre;
+- "new": libro proposto dal modello, con gli stessi campi.
+
+Un libro nuovo è accettato solo se esiste su Open Library con quell'autore. Quelli della lista
+personale restano anche se non si trovano. Nessuno dei due deve essere già in libreria, neppure
+in traduzione o in un'altra edizione. Un libro presente in più elenchi compare una volta sola.
 """
 
 import argparse
@@ -13,7 +19,7 @@ import difflib
 import json
 from pathlib import Path
 
-from pipeline import open_library, store
+from pipeline import book_answers, book_links, open_library, store
 from pipeline.open_library import main_title, normalize
 
 MIN_SIMILARITY = 0.7
@@ -57,29 +63,74 @@ def already_known(proposal: dict, work: dict | None, books: dict, works: dict) -
     return None
 
 
+def resolve(proposal: dict, books: dict, kindle: dict) -> dict:
+    """Completa titolo e autore delle proposte che indicano un libro già nei miei dati."""
+    if proposal["source"] == "kindle":
+        ebook = kindle[proposal["asin"]]
+        return {**proposal, "title": ebook["title"], "author": ebook["author"], "minutes": ebook["minutes"]}
+    if proposal["source"] == "goodreads":
+        book = books[proposal["goodreads_id"]]
+        return {**proposal, "title": book["title"], "author": book["author"], "year": book["year"]}
+    return proposal
+
+
+def duplicate(proposal: dict, work: dict | None, accepted: list[dict]) -> str | None:
+    """Restituisce il titolo con cui il libro è già tra quelli accettati."""
+    works = {str(index): {"key": item["open_library"]} for index, item in enumerate(accepted) if item["open_library"]}
+    return already_known(proposal, work, {str(index): item for index, item in enumerate(accepted)}, works)
+
+
+def add_answered(books: dict, works: dict, answers: dict) -> tuple[dict, dict]:
+    """Aggiunge alla libreria i libri letti, in lettura o scartati sul sito."""
+    answered = {key: answer for key, answer in answers.items() if answer["status"] not in (None, "to_read")}
+    keys = {key: {"key": f"/works/{key.split(':')[1]}"} for key in answered if key.startswith("openlibrary:")}
+    return {**books, **answered}, {**works, **keys}
+
+
+def links(proposal: dict, cache: dict) -> dict:
+    title, author = proposal.get("title_it") or proposal["title"], proposal["author"]
+    if proposal["source"] == "kindle":
+        return {"kindle": book_links.kindle_page(proposal["asin"])}
+    return {
+        "kindle": book_links.kindle_search(proposal["title"], author),
+        "apple": book_links.find_apple(titles(proposal), author, cache),
+        "mlol": book_links.mlol_search(title, author),
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Controlla e salva i libri proposti")
     parser.add_argument("proposals")
     args = parser.parse_args()
     proposals = json.loads(Path(args.proposals).read_text(encoding="utf-8"))
-    books, works = store.load("books"), open_library.load_cache()
+    books, kindle, works = store.load("books"), store.load("kindle"), open_library.load_cache()
+    answers, apple = store.load("book_answers"), book_links.load_cache()
+    library, library_works = add_answered(books, works, answers)
 
     accepted, missing, known = [], [], []
-    for proposal in proposals:
+    for index, proposal in enumerate(proposals, start=1):
+        proposal = resolve(proposal, books, kindle)
+        source = proposal["source"]
         label = f"{proposal['title']} ({proposal['author']})"
-        work = find_work(proposal)
-        owned = already_known(proposal, work, books, works)
+        work = works.get(proposal["goodreads_id"]) if source == "goodreads" else find_work(proposal)
+        owned = already_known(proposal, work, library, library_works) if source in ("list", "new") else None
+        owned = owned or duplicate(proposal, work, accepted)
         if owned:
             known.append(f"{label}: {owned}")
-        elif not work:
+        elif not work and source == "new":
             missing.append(label)
         else:
-            accepted.append({**proposal, "open_library": work["key"], "cover": work.get("cover_i")})
+            work = work or {}
+            accepted.append({
+                **proposal, "open_library": work.get("key"), "cover": work.get("cover_i"), "links": links(proposal, apple),
+            })
+        if index % 25 == 0:
+            print(f"  {index}/{len(proposals)}", flush=True)
     accepted.sort(key=lambda proposal: -proposal["predicted"])
     today = datetime.date.today().isoformat()
     store.save("book_suggestions", {"generated": today, "items": accepted})
     print(f"Accettati {len(accepted)} libri su {len(proposals)}")
-    for heading, entries in (("Già in libreria", known), ("Non trovati", missing)):
+    for heading, entries in (("Già in libreria o in elenco", known), ("Non trovati", missing)):
         if entries:
             print(f"{heading} ({len(entries)}):", *entries, sep="\n  ")
 

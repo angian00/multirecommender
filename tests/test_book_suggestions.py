@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from pipeline import book_suggestions, open_library
+from pipeline import book_links, book_suggestions, open_library
 
 
 def work(key, title, author):
@@ -28,6 +28,22 @@ class SuggestionsTest(unittest.TestCase):
         self.assertEqual(known({"title": "The Legend of the Holy Drinker", "author": "Joseph Roth"}, work("/works/3", "x", "x")), books["a"]["title"])
         self.assertEqual(known({"title": "Dune", "author": "Frank Herbert"}, None), books["b"]["title"])
         self.assertIsNone(known({"title": "Il mercante d'acqua", "author": "Joseph Roth"}, work("/works/9", "x", "x")))
+
+    def test_same_book_from_two_lists_appears_once(self):
+        accepted = [{"title": "Future Shock", "author": "Alvin Toffler", "open_library": "/works/4"}, {"title": "X", "author": "Y", "open_library": None}]
+        self.assertEqual(book_suggestions.duplicate({"title": "Lo choc del futuro", "author": "Alvin Toffler"}, work("/works/4", "x", "x"), accepted), "Future Shock")
+        self.assertIsNone(book_suggestions.duplicate({"title": "The Third Wave", "author": "Alvin Toffler"}, None, accepted))
+
+
+class LinksTest(unittest.TestCase):
+    def test_apple_ignores_summaries_and_other_authors(self):
+        result = lambda title, author: {"trackName": title, "artistName": author, "trackViewUrl": "https://books.apple.com/it/book/id1?uo=4", "price": 8.99}
+        summary, book = result("Summary of Dune", "Frank Herbert"), result("Dune: Deluxe Edition", "Frank Herbert")
+        self.assertIsNone(book_links.match_apple("Dune", "Frank Herbert", [summary, result("Dune", "Altro Nome")]))
+        self.assertEqual(book_links.match_apple("Dune", "Frank Herbert", [summary, book])["url"], "https://books.apple.com/it/book/id1")
+
+    def test_search_links_are_encoded(self):
+        self.assertEqual(book_links.kindle_search("Bouvard & Pécuchet", "Flaubert"), "https://www.amazon.it/s?k=Bouvard+%26+P%C3%A9cuchet+Flaubert&i=digital-text")
 
 
 if __name__ == "__main__":

@@ -13,6 +13,8 @@ data/books.json
 data/kindle.json
 data/book_proposals.json
 data/book_suggestions.json
+data/book_answers.json
+data/book_covers.json
 data/consigli-libri.md
 data/ratings.json
 data/titles.json

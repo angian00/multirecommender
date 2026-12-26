@@ -14,7 +14,10 @@ from pathlib import Path
 from pipeline import store
 
 REPOSITORY = Path(__file__).resolve().parent.parent.parent / "multirecommender-data"
-COLLECTIONS = ("books", "kindle", "book_suggestions", "ratings", "reviews", "watchlist", "titles", "review_lists")
+COLLECTIONS = (
+    "books", "kindle", "book_suggestions", "book_answers", "book_covers",
+    "ratings", "reviews", "watchlist", "titles", "review_lists",
+)
 BRANCH = "origin/main"
 # I consigli si rigenerano: stanno in un ramo a parte con un solo commit, senza storia.
 RECOMMENDATIONS_BRANCH = "recommendations"
