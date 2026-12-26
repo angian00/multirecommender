@@ -14,6 +14,15 @@ L'export di Goodreads contiene 1.035 libri: 952 letti (950 con voto) e 83 da leg
 
 `python3 -m pipeline.import_goodreads <file.csv>` salva la libreria in `data/books.json`, escluso dal repository pubblico e copiato in quello privato. Goodreads non ha più API pubbliche: per aggiornare i voti si rifà l'export e si rilancia il comando.
 
+## Libreria Kindle
+
+`python3 -m pipeline.import_kindle data/raw/Kindle` legge l'export GDPR di Amazon (ricevuto il 26/12/2026) e salva in `data/kindle.json` un record per ebook: provenienza, data di acquisto, minuti di lettura, ultima lettura, data di fine e libro corrispondente su Goodreads. Degli oltre 90 file ne servono sei; dispositivi, notifiche, email e annotazioni non vengono letti.
+
+- 93 ebook distinti e un dizionario: 49 già registrati come letti su Goodreads, 8 finiti ma non registrati, 37 iniziati o mai aperti. Questi ultimi sono i primi candidati: sono già accessibili.
+- I tempi di lettura partono da febbraio 2023: quasi 377 ore.
+- Un libro iniziato e lasciato non è per forza un libro non gradito: non lo si usa come voto.
+- I 1.764 titoli che Amazon mi consiglia sono quasi tutti seguiti di serie gialle: non si usano come proposte.
+
 ## Fonti
 
 Criteri: completezza del catalogo (soprattutto italiano), apertura dei dati, indipendenza da aziende aggressive nella monetizzazione. Le piattaforme di lettura nascono, chiudono e cambiano proprietario (aNobii, l'API di Goodreads): nessuna deve essere indispensabile.

@@ -30,8 +30,8 @@ def normalize(text: str) -> str:
 
 
 def main_title(title: str) -> str:
-    """Il titolo senza sottotitolo né serie: "Dune (Dune, #1)" diventa "Dune"."""
-    return re.split(r"[(:]|\. ", title)[0].strip() or title
+    """Il titolo senza sottotitolo né serie: "Dune (Dune, #1)" diventa "Dune"; "Mr. Ripley" resta intero."""
+    return re.split(r"[(:]|(?<=\w{4})\. ", title)[0].strip() or title
 
 
 def same_author(author: str, names: list[str]) -> bool:
