@@ -1,7 +1,7 @@
 // Esecuzione: node --test tests/
 import assert from "node:assert/strict";
 import test from "node:test";
-import { candidates, parseLink } from "../web/book-links.js";
+import { bookmarklet, candidates, pagePrice, parseLink, parsePrice } from "../web/book-links.js";
 
 test("riconosce e semplifica i link", () => {
   assert.deepEqual(parseLink("https://www.amazon.it/Down-There-English-David-Goodis-ebook/dp/B004ABCDEF/ref=sr_1_1?tag=x"), { service: "kindle", url: "https://www.amazon.it/dp/B004ABCDEF" });
@@ -24,4 +24,15 @@ test("trova il libro della pagina, in entrambe le lingue", () => {
   assert.equal(candidates(books, "The Hunter (English Edition) eBook : French, Tana: Amazon.it").map(book => book.key).join(), "b");
   assert.deepEqual(candidates(books, "MLOL", "c").map(book => book.key), ["c"]);
   assert.deepEqual(candidates(books, "MLOL"), []);
+});
+
+test("legge i prezzi Kindle", () => {
+  assert.equal(pagePrice("4,99\u00a0€|Kindle 5,99 €"), 499);
+  assert.equal(pagePrice("Prezzo Kindle: €4.99 |"), 499);
+  assert.equal(pagePrice("|Kindle 0,00 € kindleunlimited oppure 3,99 € per l'acquisto"), 399);
+  assert.equal(pagePrice("|Kindle 0,00 €"), null);
+  assert.equal(pagePrice("0,00 €|"), 0);
+  assert.equal(pagePrice(""), null);
+  assert.deepEqual(["4,99", "€ 4.9", "0", "12", "abc", "-1", ""].map(parsePrice), [499, 490, 0, 1200, null, null, null]);
+  assert.doesNotThrow(() => new Function(bookmarklet("https://x.app").replace("javascript:", "")));
 });

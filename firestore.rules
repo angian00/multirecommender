@@ -38,7 +38,7 @@ service cloud.firestore {
 
       // Uno stato nullo annulla la risposta precedente; mlol dice se il libro è nel catalogo del prestito digitale.
       function isBookAnswer(answer) {
-        return answer.keys().hasOnly(['key', 'status', 'rating', 'mlol', 'date_read', 'category', 'mlol_url', 'kindle_url', 'at',
+        return answer.keys().hasOnly(['key', 'status', 'rating', 'mlol', 'date_read', 'category', 'mlol_url', 'kindle_url', 'kindle_price', 'kindle_price_date', 'at',
             'title', 'title_it', 'author', 'year', 'cover', 'language'])
           && (!answer.keys().hasAny(['title', 'title_it', 'author', 'year', 'cover', 'language']) || isBook(answer))
           && answer.keys().hasAll(['key', 'status', 'rating', 'mlol', 'date_read', 'category', 'at'])
@@ -56,6 +56,10 @@ service cloud.firestore {
             && answer.mlol_url.matches('https://[a-z0-9-]+[.]medialibrary[.]it/[!-~]{1,500}')))
           && (answer.get('kindle_url', null) == null || (answer.kindle_url is string
             && answer.kindle_url.matches('https://(www[.]amazon[.](it|com|co[.]uk|de|fr|es)/dp/[A-Z0-9]{10}|(amzn[.]eu|amzn[.]to|a[.]co)/[A-Za-z0-9/]{1,60})')))
+          && ((answer.get('kindle_price', null) == null && answer.get('kindle_price_date', null) == null)
+            || (answer.kindle_price is int && answer.kindle_price >= 0 && answer.kindle_price <= 100000
+              && answer.kindle_url is string && answer.kindle_price_date is string
+              && answer.kindle_price_date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')))
           && answer.at == request.time;
       }
     }

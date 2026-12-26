@@ -47,5 +47,22 @@ export function candidates(books, pageTitle, searchedKey, limit = 5) {
   return ranked.filter(({ score }) => score >= threshold).slice(0, limit).map(({ book }) => book);
 }
 
-// Il segnalibro legge solo indirizzo e titolo della pagina aperta. Dopo "#" non arrivano a nessun server.
-export const bookmarklet = origin => `javascript:(()=>{const h=document.querySelector("h1");location.href="${origin}/libri#link="+encodeURIComponent(location.href)+"&title="+encodeURIComponent((document.title+" "+(h?h.innerText:"")).slice(0,300))})()`;
+const EURO = /€\s*(\d{1,4}(?:[.,]\d{2})?)(?!\d)|(\d{1,4}[.,]\d{2})\s*€/g;
+const cents = text => Math.round(parseFloat(text.replace(",", ".")) * 100);
+
+// Prezzo in centesimi scritto a mano: "4,99", "€ 4.99", "0".
+export function parsePrice(text) {
+  const value = text.replace(/[€\s]/g, "");
+  return /^\d{1,3}([.,]\d{1,2})?$/.test(value) ? cents(value) : null;
+}
+
+// Prezzo dell'ebook dai testi letti dal segnalibro: prima quello d'acquisto, poi il riquadro Kindle.
+// Nel riquadro "0,00 €" indica Kindle Unlimited, non un libro gratuito.
+export function pagePrice(text) {
+  const [price = [], box = []] = text.split("|").map(part => [...part.matchAll(EURO)].map(match => cents(match[1] ?? match[2])));
+  return price.find(value => value > 0) ?? price[0] ?? box.find(value => value > 0) ?? null;
+}
+
+// Il segnalibro legge solo indirizzo, titolo e, su Amazon, prezzo dell'ebook della pagina aperta.
+// Dopo "#" non arrivano a nessun server. I prezzi si interpretano qui, così cambiarne la lettura non obbliga a reinstallarlo.
+export const bookmarklet = origin => `javascript:(()=>{const t=s=>{const e=document.querySelector(s);return e?e.textContent.replace(/[\\s|]+/g," ").slice(0,300):""};location.href="${origin}/libri#link="+encodeURIComponent(location.href)+"&title="+encodeURIComponent((document.title+" "+t("h1")).slice(0,300))+"&price="+encodeURIComponent(t("#kindle-price")+"|"+t("#tmm-grid-swatch-KINDLE"))})()`;

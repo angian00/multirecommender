@@ -33,7 +33,10 @@ LINK_FORMATS = {
 # Dati dei libri aggiunti a mano sul sito: language è "en" o "other"; apple si cerca alla registrazione.
 DETAILS = ("title", "title_it", "author", "year", "cover", "language")
 MAX_TEXT = 300
-FIELDS = ("status", "rating", "mlol", "date_read", "category", *LINK_FORMATS)
+# Dati che esistono solo sul sito; il prezzo Kindle è in centesimi, visto il giorno kindle_price_date.
+SITE_FIELDS = ("mlol", *LINK_FORMATS, "kindle_price", "kindle_price_date")
+MAX_KINDLE_PRICE = 100_000
+FIELDS = ("status", "rating", "date_read", "category", *SITE_FIELDS)
 
 
 class BookAnswerError(ValueError):
@@ -77,6 +80,19 @@ def validate(key: str, answer: dict) -> None:
     for name, pattern in LINK_FORMATS.items():
         if answer.get(name) is not None and not pattern.fullmatch(answer[name]):
             raise BookAnswerError("link non valido")
+    validate_price(answer)
+
+
+def validate_price(answer: dict) -> None:
+    price, seen = answer.get("kindle_price"), answer.get("kindle_price_date")
+    if price is None and seen is None:
+        return
+    try:
+        valid = type(price) is int and 0 <= price <= MAX_KINDLE_PRICE and bool(answer.get("kindle_url")) and bool(datetime.date.fromisoformat(seen))
+    except (TypeError, ValueError):
+        valid = False
+    if not valid:
+        raise BookAnswerError("prezzo non valido")
 
 
 def validate_details(details: dict) -> None:
@@ -153,7 +169,7 @@ def library_view(books: dict, covers: dict, answers: dict) -> list[dict]:
             card = {"year": None, "cover": None, "date_read": None, **cards.get(key, {}), **known}
             cards[key] = {**card, "date": card["date_read"] or answer["date"]}
         elif key in cards:
-            cards[key].update({name: answer.get(name) for name in ("mlol", *LINK_FORMATS)})
+            cards[key].update({name: answer.get(name) for name in SITE_FIELDS})
             cards[key]["category"] = answer.get("category") or cards[key]["category"]
     return [{"mlol": None, "key": key, **card} for key, card in cards.items() if card["status"] in LIBRARY_STATUSES]
 

@@ -4,7 +4,7 @@ Una risposta è allineata quando Goodreads riporta gli stessi dati: allora si sv
 valere Goodreads. Così un voto cambiato lì in seguito non viene coperto da una risposta vecchia.
 """
 
-from pipeline.book_answers import LIBRARY_STATUSES, LINK_FORMATS, shelf_category
+from pipeline.book_answers import LIBRARY_STATUSES, SITE_FIELDS, shelf_category
 from pipeline.book_suggestions import find_known
 
 # Quello che Goodreads può ricevere; "abbandonato" e "non mi interessa" lì non hanno uno stato standard.
@@ -55,7 +55,7 @@ def reconcile(answers: dict, books: dict, works: dict, isbns: dict) -> tuple[dic
         if key != new_key:
             if answer["status"] not in LIBRARY_STATUSES and book["status"] not in LIBRARY_STATUSES and not still_to_read(answer, book):
                 continue  # ancora da leggere: resta tra i consigli
-            result[key] = {**answer, **empty, **{name: None for name in ("mlol", *LINK_FORMATS)}, "moved_to": new_key}
+            result[key] = {**answer, **empty, **{name: None for name in SITE_FIELDS}, "moved_to": new_key}
             if answer["status"] not in LIBRARY_STATUSES and not still_to_read(answer, book):
                 answer = {**answer, **empty}
             previous = result.get(new_key, {})

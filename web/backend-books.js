@@ -69,7 +69,8 @@ export async function answer(item, changes) {
     else { await deleteAnswer(answerPath(item.key)); answers.delete(item.key); }
   });
   await write({ status: item.status ?? null, rating: item.rating ?? null, mlol: item.mlol ?? null, date_read: item.date_read ?? null, category: item.category ?? null,
-    mlol_url: item.mlol_url ?? null, kindle_url: item.kindle_url ?? null, ...item.details, ...changes });
+    mlol_url: item.mlol_url ?? null, kindle_url: item.kindle_url ?? null,
+    kindle_price: item.kindle_price ?? null, kindle_price_date: item.kindle_price_date ?? null, ...item.details, ...changes });
   return () => write(previous);
 }
 

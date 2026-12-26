@@ -85,13 +85,15 @@ class BookAnswersTest(unittest.TestCase):
         self.assertEqual(self.views()[1]["goodreads:7"]["category"], "romance")
 
     def test_saved_links_are_kept_and_checked(self):
-        good = {"mlol": "yes", "mlol_url": "https://milano.medialibrary.it/media/scheda.aspx?id=1", "kindle_url": "https://www.amazon.it/dp/B004ABCDEF"}
+        good = {"mlol": "yes", "mlol_url": "https://milano.medialibrary.it/media/scheda.aspx?id=1", "kindle_url": "https://www.amazon.it/dp/B004ABCDEF",
+                "kindle_price": 499, "kindle_price_date": "2026-12-26"}
         for key in ("openlibrary:OL1W", "goodreads:6"):
             book_answers.record(key, good, "2026-12-26")
         suggested, library = self.views()
         self.assertEqual(suggested["openlibrary:OL1W"]["mlol_url"], good["mlol_url"])
         self.assertEqual(library["goodreads:6"]["kindle_url"], good["kindle_url"])
-        for bad in ({"mlol_url": "https://medialibrary.it.example.com/x"}, {"kindle_url": "javascript:alert(1)"}):
+        self.assertEqual((suggested["openlibrary:OL1W"]["kindle_price"], library["goodreads:6"]["kindle_price"]), (499, 499))
+        for bad in ({"mlol_url": "https://medialibrary.it.example.com/x"}, {"kindle_url": "javascript:alert(1)"}, {**good, "kindle_url": None}, {**good, "kindle_price": -1}, {**good, "kindle_price_date": None}):
             with self.assertRaises(book_answers.BookAnswerError):
                 book_answers.record("goodreads:6", bad, "2026-12-26")
 
