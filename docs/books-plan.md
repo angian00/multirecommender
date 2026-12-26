@@ -114,6 +114,7 @@ Pagina `/libri` sullo stesso sito dei film (https://cosa-guardo-angian.web.app/l
 - **Elenchi**: consigliati; da leggere (mia lista, Goodreads e libri segnati sul sito); già letti, in lettura o abbandonati.
 - **Filtri**: provenienza, dove leggerlo (Apple Books sotto i 10 euro, trovati su MLOL, MLOL da controllare), genere, ricerca per titolo o autore.
 - **Risposte**: voto da 1 a 5, letto senza voto, in lettura, abbandonato, da leggere, non mi interessa, esito MLOL.
+- **Data di fine lettura**: registrata con ogni libro letto. Parte dal giorno in cui do il voto e si può cambiare. Per i libri già letti resta quella di Goodreads; se manca, cambiare voto non la inventa.
 
 Le risposte restano in Firestore (`apps/books/answers`) fino all'aggiornamento notturno: `python3 -m pipeline.books_online` le registra in `data/book_answers.json`, nel repository privato, e ripubblica consigli e libreria. Prevalgono sui dati di Goodreads e contano nella generazione successiva: un libro letto o scartato non viene riproposto.
 
@@ -122,7 +123,7 @@ Le risposte restano in Firestore (`apps/books/answers`) fino all'aggiornamento n
 Goodreads non ha un'API, ma permette di esportare e importare un CSV a mano. Ogni tre mesi, o quando le risposte nuove sono molte:
 
 1. scarico l'export da Goodreads e lo importo (`pipeline.import_goodreads`), così entrano anche i voti dati lì;
-2. un comando prepara un CSV con le sole risposte date sul sito e non ancora su Goodreads: libro, ISBN, voto, scaffale, data;
+2. un comando prepara un CSV con le sole risposte date sul sito e non ancora su Goodreads: libro, ISBN, voto, scaffale, data di fine lettura;
 3. carico il CSV nella pagina di importazione di Goodreads;
 4. un secondo export conferma che cosa è arrivato: solo allora una risposta risulta allineata.
 

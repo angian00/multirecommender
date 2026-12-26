@@ -17,10 +17,10 @@ def book(title, status, rating=None):
     return {"title": title, "author": "Jane Austen", "year": 1815, "rating": rating, "status": status, "date_read": None, "date_added": "2020-01-01"}
 
 
-def document(key, status, rating=None, mlol=None):
+def document(key, status, rating=None, mlol=None, date_read=None):
     text = lambda value: {"nullValue": None} if value is None else {"stringValue": value}
     return {"name": key, "updateTime": "2026-12-26T10:00:00Z", "fields": {
-        "key": text(key), "status": text(status), "mlol": text(mlol),
+        "key": text(key), "status": text(status), "mlol": text(mlol), "date_read": text(date_read),
         "rating": {"nullValue": None} if rating is None else {"integerValue": str(rating)},
     }}
 
@@ -52,23 +52,26 @@ class BookAnswersTest(unittest.TestCase):
     def test_online_answers_move_books_and_bad_ones_are_discarded(self):
         firestore = MagicMock()
         firestore.read_all.return_value = [
-            document("openlibrary:OL1W", "read", 5), document("goodreads:5", None, mlol="yes"), document("goodreads:6", "read", 2),
+            document("openlibrary:OL1W", "read", 5, date_read="2026-12-20"), document("goodreads:5", None, mlol="yes"), document("goodreads:6", "read", 2),
             document("goodreads:5", "to_read", 3), document("openlibrary:OL99W", "read"), document("altro", "read"),
+            document("goodreads:5", "reading", date_read="2026-12-20"), document("goodreads:5", "read", date_read="2026-02-31"),
         ]
-        self.assertEqual(len(books_online.apply_answers(firestore)), 6)
+        self.assertEqual(len(books_online.apply_answers(firestore)), 8)
         suggested, library = self.views()
         self.assertEqual(suggested["goodreads:5"]["mlol"], "yes")
         self.assertEqual(set(suggested), {"goodreads:5"})
         self.assertEqual(library["openlibrary:OL1W"]["title"], "Down There")
         self.assertEqual({key: item["rating"] for key, item in library.items()}, {"openlibrary:OL1W": 5, "goodreads:6": 2})
+        self.assertEqual((library["openlibrary:OL1W"]["date_read"], library["openlibrary:OL1W"]["date"]), ("2026-12-20", "2026-12-20"))
+        self.assertIsNone(library["goodreads:6"]["date_read"])
         # Un libro letto sul sito non va riproposto alla prossima generazione.
         books, works = book_suggestions.add_answered(store.load("books"), {}, store.load("book_answers"))
         self.assertTrue(book_suggestions.already_known({"title": "Altro titolo", "author": "D. Goodis"}, {"key": "/works/OL1W"}, books, works))
 
     def test_empty_answer_cancels_the_previous_one(self):
-        book_answers.record("openlibrary:OL1W", "dismissed", None, None, "2026-12-26")
+        book_answers.record("openlibrary:OL1W", "dismissed", None, None, None, "2026-12-26")
         self.assertNotIn("openlibrary:OL1W", self.views()[0])
-        book_answers.record("openlibrary:OL1W", None, None, None, "2026-12-27")
+        book_answers.record("openlibrary:OL1W", None, None, None, None, "2026-12-27")
         self.assertIn("openlibrary:OL1W", self.views()[0])
 
     def test_key_without_open_library(self):

@@ -4,6 +4,7 @@ Goodreads non accetta scritture automatiche: le risposte stanno in data/book_ans
 prevalgono sui dati importati da lì.
 """
 
+import datetime
 import re
 
 from pipeline import book_links, store
@@ -32,17 +33,24 @@ def suggestion_key(item: dict) -> str:
     return "title:" + normalize(f"{item['title']} {item['author']}").replace(" ", "-")[:200]
 
 
-def validate(key: str, status: str | None, rating: int | None, mlol: str | None) -> None:
+def validate(key: str, status: str | None, rating: int | None, mlol: str | None, date_read: str | None) -> None:
     if not KEY_FORMAT.fullmatch(key):
         raise BookAnswerError("libro sconosciuto")
     if status is not None and status not in STATUSES or mlol is not None and mlol not in MLOL_OUTCOMES:
         raise BookAnswerError("risposta sconosciuta")
     if rating is not None and (status not in RATEABLE or type(rating) is not int or not 1 <= rating <= MAX_RATING):
         raise BookAnswerError("voto non valido")
+    if date_read is not None:
+        try:
+            valid = status == "read" and datetime.date.fromisoformat(date_read).isoformat() == date_read
+        except ValueError:
+            valid = False
+        if not valid:
+            raise BookAnswerError("data di fine lettura non valida")
 
 
 def state(answer: dict | None) -> dict:
-    return {name: (answer or {}).get(name) for name in ("status", "rating", "mlol")}
+    return {name: (answer or {}).get(name) for name in ("status", "rating", "mlol", "date_read")}
 
 
 def suggestions_view(suggestions: dict, answers: dict) -> list[dict]:
@@ -69,14 +77,16 @@ def library_view(books: dict, covers: dict, answers: dict) -> list[dict]:
     cards = {
         f"goodreads:{key}": {
             "title": book["title"], "author": book["author"], "year": book["year"], "cover": covers.get(key),
-            "status": book["status"], "rating": book["rating"], "date": book["date_read"] or book["date_added"],
+            "status": book["status"], "rating": book["rating"], "date_read": book["date_read"],
+            "date": book["date_read"] or book["date_added"],
         }
         for key, book in books.items()
     }
     for key, answer in answers.items():
         known = {name: value for name, value in answer.items() if value is not None or name == "rating"}
         if answer["status"]:
-            cards[key] = {**cards.get(key, {"year": None, "cover": None}), **known}
+            card = {"year": None, "cover": None, "date_read": None, **cards.get(key, {}), **known}
+            cards[key] = {**card, "date": card["date_read"] or answer["date"]}
         elif key in cards:
             cards[key]["mlol"] = answer["mlol"]
     return [{"mlol": None, "key": key, **card} for key, card in cards.items() if card["status"] in LIBRARY_STATUSES]
@@ -95,11 +105,12 @@ def describe(key: str, suggestions: dict, books: dict, covers: dict, answers: di
     return None
 
 
-def record(key: str, status: str | None, rating: int | None, mlol: str | None, date: str) -> None:
-    validate(key, status, rating, mlol)
+def record(key: str, status: str | None, rating: int | None, mlol: str | None, date_read: str | None, date: str) -> None:
+    """date è il giorno della risposta, date_read quello di fine lettura."""
+    validate(key, status, rating, mlol, date_read)
     answers = store.load("book_answers")
     book = describe(key, store.load("book_suggestions"), store.load("books"), store.load("book_covers"), answers)
     if not book:
         raise BookAnswerError("libro sconosciuto")
-    answers[key] = {**book, "status": status, "rating": rating, "mlol": mlol, "date": date}
+    answers[key] = {**book, "status": status, "rating": rating, "mlol": mlol, "date_read": date_read, "date": date}
     store.save("book_answers", answers)

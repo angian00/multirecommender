@@ -7,7 +7,7 @@ main { max-width: 1240px; margin: 0 auto; padding: 20px 16px 90px; }
 header { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: baseline; justify-content: space-between; margin-bottom: 16px; }
 h1 { font-size: 1.5rem; margin: 0; } h2 { font-size: 1.05rem; line-height: 1.25; margin: 0; } h3 { font-size: 1.5rem; line-height: 1.2; margin: 0; text-wrap: balance; }
 p { margin: 0; } a { color: var(--accent); }
-button, select, input[type=search], .button { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; min-height: 44px; cursor: pointer; }
+button, select, input[type=search], input[type=date], .button { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; min-height: 44px; cursor: pointer; }
 .button { display: inline-flex; align-items: center; text-decoration: none; background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 input[type=search] { cursor: text; width: 220px; }
 button[aria-pressed=true] { background: var(--ink); color: var(--bg); border-color: var(--ink); }

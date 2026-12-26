@@ -35,7 +35,7 @@
 <dialog id="dialog" aria-labelledby="detail-title"><button id="close">Chiudi</button><div class="detail" id="detail"></div></dialog>
 <div id="toast" role="status" hidden><span></span><button>Annulla</button></div>
 <script type="module">
-import { answer, libraryLoaded, load, loadLibrary, readBooks, start, suggestions } from "/backend-books.js";
+import { answer, libraryLoaded, load, loadLibrary, readBooks, start, suggestions, today } from "/backend-books.js";
 
 const $ = id => document.getElementById(id);
 const PAGE_SIZE = 48;
@@ -188,13 +188,15 @@ function openDetail(item) {
   const read = ["read", "reading", "abandoned"].includes(item.status);
   const minutes = item.minutes ? `Hai già letto per ${item.minutes >= 60 ? `${Math.floor(item.minutes / 60)} h e ` : ""}${item.minutes % 60} min` : "";
   const reference = page(item);
-  const record = (status, rating = null) => send(item, { status, rating }, `${item.title}: ${rating ? `voto ${rating}` : STATUS_LABELS[status]}`);
+  // Un libro già letto conserva la sua data, anche se manca: cambiare voto non vuol dire averlo finito oggi.
+  const finished = make("input", { type: "date", id: "finished", max: today(), value: item.status === "read" ? item.date_read ?? "" : today() });
+  const record = (status, rating = null) => send(item, { status, rating, date_read: status === "read" ? finished.value || null : null }, `${item.title}: ${rating ? `voto ${rating}` : STATUS_LABELS[status]}`);
   $("detail").replaceChildren(
     cover(item, "L"),
     make("div", {},
       make("h3", { id: "detail-title", textContent: item.title }),
       make("p", { className: "muted", textContent: facts.filter(Boolean).join(" · ") }),
-      make("p", { textContent: read ? verdict(item) : [`Voto previsto ${score(item.predicted)} su 5`, SOURCES[item.source], item.status ? STATUS_LABELS[item.status] : ""].filter(Boolean).join(" · ") }),
+      make("p", { textContent: read ? [verdict(item), item.date_read ? `finito il ${new Date(item.date_read).toLocaleDateString("it", { dateStyle: "long" })}` : ""].filter(Boolean).join(" · ") : [`Voto previsto ${score(item.predicted)} su 5`, SOURCES[item.source], item.status ? STATUS_LABELS[item.status] : ""].filter(Boolean).join(" · ") }),
       !read && item.reason ? make("p", { textContent: item.reason }) : null,
       minutes ? make("p", { className: "small muted", textContent: minutes }) : null,
       shops(item), mlolCheck(item),
@@ -203,6 +205,8 @@ function openDetail(item) {
         make("span", { textContent: item.rating ? "Cambia voto" : "Letto? Dai un voto" }),
         make("div", { className: "ratings" }, ...[1, 2, 3, 4, 5].map(value =>
           make("button", { textContent: value, ariaLabel: `Voto ${value} su 5`, ariaPressed: item.rating === value, onclick: () => record("read", value) }))),
+        make("div", { className: "group", style: "align-items:center" }, make("label", { htmlFor: "finished", textContent: "Finito il" }), finished,
+          item.status === "read" ? make("button", { textContent: "Salva data", onclick: () => send(item, { date_read: finished.value || null }, `${item.title}: data salvata`) }) : null),
         make("div", { className: "group" }, ...[["read", "Letto, senza voto"], ["reading", "In lettura"], ["abandoned", "Abbandonato"], ["to_read", "Da leggere"], ["dismissed", "Non mi interessa"]]
           .filter(([status]) => status !== item.status && !(item.rating && status === "read") && !(read && status === "dismissed"))
           .map(([status, label]) => make("button", { textContent: label, onclick: () => record(status) }))))));
