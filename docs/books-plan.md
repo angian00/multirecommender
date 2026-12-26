@@ -117,7 +117,7 @@ Pagina `/libri` sullo stesso sito dei film (https://cosa-guardo-angian.web.app/l
 - **Aggiungi libro**: mette un libro tra quelli da leggere partendo da titolo e autore, da un ISBN o dall'indirizzo di una pagina (`web/book-add.js`). La ricerca avviene nel browser su Open Library, anche con il titolo italiano; se il libro non c'è, si scrive a mano. Categoria e lingua originale sono obbligatorie. Dagli indirizzi si ricavano solo le parole e i codici che contengono, senza leggere le pagine: quelli di MLOL e gli indirizzi brevi di Amazon non contengono il titolo, che va scritto, a meno di usare il segnalibro. I link di MLOL e Kindle restano salvati con il libro. Se il libro è già in un elenco si usa quello, senza duplicarlo. I libri aggiunti non hanno voto previsto; il link ad Apple Books arriva con l'aggiornamento notturno. Restano in `book_answers.json` e nei CSV per Goodreads compaiono come `to-read`.
 - **Link salvati**: ogni libro può avere il link esatto alla scheda MLOL e a quella Kindle, che sostituisce la ricerca. Si assegna in due modi: incollandolo nella scheda, o con un segnalibro (bookmarklet) che si tocca sulla pagina del libro. Il segnalibro apre `/libri#link=…&title=…` con indirizzo e titolo della pagina, e il sito propone il libro a cui assegnarlo (`web/book-links.js`) o di aggiungerlo come nuovo. Sulle pagine di altri siti, come Goodreads, serve solo ad aggiungere. Funziona anche in Safari su iPad, dove Chrome non ammette estensioni e quelle di Safari richiedono un Mac. Non c'è nessuna lettura automatica di MLOL o Amazon. I test sono in `tests/book-links.test.mjs` (`node --test tests/*.mjs`).
 - **Prezzo Kindle**: i libri con un link Kindle salvato mostrano il prezzo nell'elenco e hanno una provenienza a parte, "Disponibili su Kindle", distinta dagli ebook già acquistati; conservano anche la provenienza di partenza. Il prezzo lo legge il segnalibro dalla pagina aperta, oppure si scrive nella scheda. Non si aggiorna da solo, perché Amazon non si interroga automaticamente: nella scheda c'è il giorno in cui è stato visto e per aggiornarlo si tocca di nuovo il segnalibro.
-- **Categoria**: una sola per libro e obbligatoria. Sono i 30 scaffali che uso su Goodreads, con lo stesso nome (`CATEGORIES` in `pipeline/book_answers.py`); `found-ebook` e `found-library` restano annotazioni. I consigli arrivano già con una categoria, che si può cambiare. L'import segnala i libri di Goodreads che non ne hanno una o ne hanno più di una.
+- **Categoria**: una sola per libro e obbligatoria. Sono i 30 scaffali che uso su Goodreads, con lo stesso nome (`CATEGORIES` in `pipeline/book_answers.py`). I consigli arrivano già con una categoria, che si può cambiare. L'import segnala i libri di Goodreads che non ne hanno una o ne hanno più di una.
 - **Riassunto**: nella scheda dei libri consigliati, scritto dal modello linguistico insieme alla proposta. Può contenere imprecisioni.
 - **Data di fine lettura**: registrata con ogni libro letto. Parte dal giorno in cui do il voto e si può cambiare. Per i libri già letti resta quella di Goodreads; se manca, cambiare voto non la inventa.
 
@@ -142,12 +142,13 @@ Regole (`pipeline/goodreads.py`):
 - per i libri nuovi l'ISBN si cerca nella lingua in cui leggo il libro: su SBN per le edizioni italiane, altrimenti su Open Library;
 - "abbandonato" non ha uno stato standard su Goodreads: si fa a mano. "Non mi interessa" resta solo nei miei dati.
 
-Che cosa fa davvero l'importazione di Goodreads, visto con un primo caricamento di tre libri il 26/12/2026:
+Che cosa fa davvero l'importazione di Goodreads, visto con due caricamenti il 26/12/2026:
 
-- aggiunge i libri nuovi, con voto e categoria giusti;
-- ai libri già presenti aggiunge lo scaffale indicato, ma non toglie quelli vecchi: chi ha già un'altra categoria va corretto a mano;
-- la data di fine lettura del libro nuovo non è arrivata: le date si elencano tra le cose da fare a mano. Finché non sono su Goodreads, resta valida quella registrata sul sito;
-- da verificare: se aggiorna stato e voto dei libri già presenti.
+- aggiunge i libri nuovi, con voto, stato e categoria giusti;
+- ai libri già presenti aggiorna il voto e aggiunge la categoria, ma non toglie gli scaffali vecchi e non sposta il libro da "to-read" a "read": sono correzioni da fare a mano;
+- la data di fine lettura al primo caricamento non è arrivata; dopo il secondo c'è, ma ci sono state anche correzioni a mano, quindi va controllata.
+
+`export_goodreads` elenca a parte tutto quello che va fatto a mano. La data di fine lettura è facoltativa: se non c'è, non viene richiesta.
 
 ## Tappe
 

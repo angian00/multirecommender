@@ -102,6 +102,7 @@ class GoodreadsTest(unittest.TestCase):
         self.assertEqual(check(["category"], ["classics", "romance"], category="romance"), ([], ["togliere lo scaffale classics"]))
         self.assertEqual(check(["category"], ["classics"], category="romance"), (["category"], ["togliere lo scaffale classics"]))
         self.assertEqual(check(["date_read"], ["classics"], date_read="2026-12-20"), ([], ["data di fine lettura 2026-12-20"]))
+        self.assertEqual(check(["status", "rating"], ["classics"], status="read", rating=5), (["rating"], ["spostare nello scaffale read"]))
         self.assertEqual(check(["category"], [], isbn=None, category="romance"), ([], ["categoria romance"]))
 
     def test_csv_row_keeps_what_does_not_change(self):

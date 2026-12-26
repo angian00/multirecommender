@@ -125,17 +125,20 @@ def uploadable(entry: dict) -> list[str]:
     if not entry["book"]["isbn"]:
         return []
     missing = entry["answer"].get("category") not in entry["book"]["shelves"]
-    changes = [name for name in entry["changes"] if name != "category" or missing]
+    changes = [name for name in entry["changes"] if name != "status" and (name != "category" or missing)]
     return [] if changes == ["date_read"] else changes
 
 
 def manual_tasks(entry: dict) -> list[str]:
     answer, tasks = entry["answer"], []
     if not entry["book"]["isbn"]:
-        tasks += [f"{LABELS[name]} {answer[name]}" for name in entry["changes"] if name != "date_read"]
+        tasks += [f"{LABELS[name]} {answer[name]}" for name in entry["changes"] if name in ("rating", "category")]
     if extra := extra_categories(entry):
         tasks.append(f"togliere lo scaffale {', '.join(extra)}")
-    # Nella prova del 26/12/2026 la data caricata non è arrivata.
+    # Il caricamento aggiorna il voto ma lascia il libro nello scaffale di stato in cui era.
+    if "status" in entry["changes"]:
+        tasks.insert(0, f"spostare nello scaffale {goodreads.SHELVES[answer['status']]}")
+    # Una data caricata non sempre arriva: da controllare.
     if "date_read" in entry["changes"]:
         tasks.append(f"data di fine lettura {answer['date_read']}")
     return tasks
