@@ -47,7 +47,7 @@ export function candidates(books, pageTitle, searchedKey, limit = 5) {
   return ranked.filter(({ score }) => score >= threshold).slice(0, limit).map(({ book }) => book);
 }
 
-const EURO = /€\s*(\d{1,4}(?:[.,]\d{2})?)(?!\d)|(\d{1,4}[.,]\d{2})\s*€/g;
+const EURO = /(?:€|EUR)\s*(\d{1,4}(?:[.,]\d{2})?)(?!\d)|(\d{1,4}[.,]\d{2})\s*(?:€|EUR)/g;
 const cents = text => Math.round(parseFloat(text.replace(",", ".")) * 100);
 
 // Prezzo in centesimi scritto a mano: "4,99", "€ 4.99", "0".
@@ -56,13 +56,44 @@ export function parsePrice(text) {
   return /^\d{1,3}([.,]\d{1,2})?$/.test(value) ? cents(value) : null;
 }
 
-// Prezzo dell'ebook dai testi letti dal segnalibro: prima quello d'acquisto, poi il riquadro Kindle.
-// Nel riquadro "0,00 €" indica Kindle Unlimited, non un libro gratuito.
+// Dove può stare il prezzo dell'ebook, dal posto più sicuro; gli altri formati e i prezzi barrati non contano.
+const PRICE_PLACES = [/kindle-?_?price/i, /kindle/i, /buy-?box|core-?price|price|swatch/i];
+const OTHER_PRICES = /list-?price|saving|paper|hardcover|audio|mass_market|other|carousel|sims|similar|sponsored|bundle|series/i;
+
+// Prezzo dell'ebook dai testi letti dal segnalibro, nella forma "id~testo|id~testo".
+// Accanto a Kindle Unlimited compare anche "0,00 €": un libro è gratuito solo se non c'è nessun altro prezzo.
 export function pagePrice(text) {
-  const [price = [], box = []] = text.split("|").map(part => [...part.matchAll(EURO)].map(match => cents(match[1] ?? match[2])));
-  return price.find(value => value > 0) ?? price[0] ?? box.find(value => value > 0) ?? null;
+  const entries = text.split("|").map(entry => entry.split("~")).filter(([place, value]) => value && !OTHER_PRICES.test(place));
+  for (const wanted of PRICE_PLACES) {
+    const prices = entries.filter(([place]) => wanted.test(place)).flatMap(([, value]) => [...value.matchAll(EURO)].map(match => cents(match[1] ?? match[2])));
+    const price = prices.find(value => value > 0);
+    if (price) return price;
+    if (wanted === PRICE_PLACES[0] && prices.length) return 0;
+  }
+  return null;
 }
 
-// Il segnalibro legge solo indirizzo, titolo e, su Amazon, prezzo dell'ebook della pagina aperta.
-// Dopo "#" non arrivano a nessun server. I prezzi si interpretano qui, così cambiarne la lettura non obbliga a reinstallarlo.
-export const bookmarklet = origin => `javascript:(()=>{const t=s=>{const e=document.querySelector(s);return e?e.textContent.replace(/[\\s|]+/g," ").slice(0,300):""};location.href="${origin}/libri#link="+encodeURIComponent(location.href)+"&title="+encodeURIComponent((document.title+" "+t("h1")).slice(0,300))+"&price="+encodeURIComponent(t("#kindle-price")+"|"+t("#tmm-grid-swatch-KINDLE"))})()`;
+// Il segnalibro legge solo indirizzo, titolo e, su Amazon, i prezzi della pagina aperta, ognuno con
+// gli id degli elementi che lo contengono. Dopo "#" non arrivano a nessun server. La scelta del prezzo
+// si fa qui, così correggerla non obbliga a reinstallare il segnalibro.
+function readPage(home) {
+  const heading = document.querySelector("h1"), prices = new Set();
+  if (/amazon/.test(location.hostname)) {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode() && prices.size < 40) {
+      const node = walker.currentNode, ids = [];
+      if (!/€|EUR/.test(node.data) || node.data.length > 300 || /^(SCRIPT|STYLE|NOSCRIPT)$/.test(node.parentElement.tagName)) continue;
+      // Simbolo e cifre possono stare in elementi separati.
+      let box = node.parentElement;
+      for (let i = 0; i < 3 && !/\d/.test(box.textContent); i++) box = box.parentElement;
+      if (!/\d/.test(box.textContent) || box.textContent.length > 300) continue;
+      for (let element = box; element && ids.length < 4; element = element.parentElement) if (element.id) ids.push(element.id.slice(0, 50));
+      prices.add(ids.join(" ") + "~" + box.textContent.replace(/[\s|~]+/g, " ").trim().slice(0, 80));
+    }
+  }
+  location.href = home + "/libri#link=" + encodeURIComponent(location.href) + "&title=" + encodeURIComponent((document.title + " " + (heading ? heading.innerText : "")).slice(0, 300)) +
+    "&prices=" + encodeURIComponent([...prices].join("|").slice(0, 4000));
+}
+// Senza commenti, perché il codice va su una riga sola, e con % codificato, perché è un indirizzo.
+const compact = readPage.toString().replace(/^\s*\/\/.*$/gm, "").replace(/\s*\n\s*/g, " ").replace(/%/g, "%25");
+export const bookmarklet = origin => `javascript:(${compact})("${origin}")`;

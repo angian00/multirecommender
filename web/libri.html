@@ -257,6 +257,15 @@ function openAssign(parsed, pageTitle) {
   $("dialog").showModal();
 }
 
+// Quando il prezzo non si riconosce, dice perché: serve a correggere la lettura.
+function explainPrice(prices) {
+  const message = prices === null ? "Il segnalibro installato è quello vecchio, che non legge i prezzi: ricarica questa pagina e copia di nuovo il codice."
+    : prices ? "Non ho riconosciuto il prezzo Kindle tra quelli della pagina. Ecco che cosa ho letto:" : "Il segnalibro non ha trovato prezzi nella pagina.";
+  const box = make("div", { className: "wide choices", role: "alert" }, make("p", { className: "small", textContent: message }));
+  if (prices) box.append(make("textarea", { value: prices.replaceAll("|", "\n"), readOnly: true, rows: 6, ariaLabel: "Prezzi letti nella pagina" }));
+  $("detail").prepend(box);
+}
+
 async function assignFromBookmark(hash) {
   const parameters = new URLSearchParams(hash.slice(1));
   if (!parameters.has("link")) return;
@@ -264,12 +273,12 @@ async function assignFromBookmark(hash) {
     const address = parameters.get("link"), pageTitle = parameters.get("title") ?? "";
     // Fuori da MLOL e Amazon non c'è un link da salvare: la pagina serve ad aggiungere il libro.
     if (!parseBook(address).link) { await openAdd(address, pageTitle); return; }
-    const parsed = { ...parseLink(address), price: pagePrice(parameters.get("price") ?? "") };
+    const parsed = { ...parseLink(address), price: pagePrice(parameters.get("prices") ?? "") };
     await loadLibrary();
     // Pagina già assegnata: niente da scegliere, al massimo si aggiorna il prezzo.
     const owner = [...suggestions(), ...readBooks()].find(item => item[`${parsed.service}_url`] === parsed.url);
     if (owner) {
-      if (parsed.price === null || !onKindle(owner)) openDetail(owner);
+      if (parsed.price === null || !onKindle(owner)) { openDetail(owner); if (onKindle(owner)) explainPrice(parameters.get("prices")); }
       else await saveLink(owner, priceChanges(parsed.price), `prezzo Kindle ${euro(parsed.price / 100)}`);
       return;
     }

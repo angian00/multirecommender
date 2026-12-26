@@ -27,12 +27,14 @@ test("trova il libro della pagina, in entrambe le lingue", () => {
 });
 
 test("legge i prezzi Kindle", () => {
-  assert.equal(pagePrice("4,99\u00a0€|Kindle 5,99 €"), 499);
-  assert.equal(pagePrice("Prezzo Kindle: €4.99 |"), 499);
-  assert.equal(pagePrice("|Kindle 0,00 € kindleunlimited oppure 3,99 € per l'acquisto"), 399);
-  assert.equal(pagePrice("|Kindle 0,00 €"), null);
-  assert.equal(pagePrice("0,00 €|"), 0);
+  assert.equal(pagePrice("print-list-price buybox~12,00 €|kindle-price buybox~4,99\u00a0€"), 499);
+  assert.equal(pagePrice("tmm-grid-swatch-PAPERBACK tmmSwatches~14,00 €|tmm-grid-swatch-KINDLE tmmSwatches~0,00 €|tmm-grid-swatch-KINDLE tmmSwatches~oppure 3,99 € per l'acquisto"), 399);
+  assert.equal(pagePrice("Ebooks-desktop-KINDLE_ALC-prices-kindlePrice~EUR 5,49"), 549);
+  assert.equal(pagePrice("corePrice_feature_div~€7.99|similar_items~1,99 €"), 799);
+  assert.equal(pagePrice("tmm-grid-swatch-KINDLE~0,00 €"), null);
+  assert.equal(pagePrice("kindle-price~0,00 €"), 0);
+  assert.equal(pagePrice("~3,00 €"), null);
   assert.equal(pagePrice(""), null);
   assert.deepEqual(["4,99", "€ 4.9", "0", "12", "abc", "-1", ""].map(parsePrice), [499, 490, 0, 1200, null, null, null]);
-  assert.doesNotThrow(() => new Function(bookmarklet("https://x.app").replace("javascript:", "")));
+  assert.doesNotThrow(() => new Function(decodeURIComponent(bookmarklet("https://x.app").replace("javascript:", ""))));
 });
