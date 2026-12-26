@@ -50,7 +50,8 @@ export async function answer(item, changes) {
     if (value) { await saveAnswer(answerPath(item.key), { key: item.key, ...value }); answers.set(item.key, value); }
     else { await deleteAnswer(answerPath(item.key)); answers.delete(item.key); }
   });
-  await write({ status: item.status ?? null, rating: item.rating ?? null, mlol: item.mlol ?? null, date_read: item.date_read ?? null, category: item.category ?? null, ...changes });
+  await write({ status: item.status ?? null, rating: item.rating ?? null, mlol: item.mlol ?? null, date_read: item.date_read ?? null, category: item.category ?? null,
+    mlol_url: item.mlol_url ?? null, kindle_url: item.kindle_url ?? null, ...changes });
   return () => write(previous);
 }
 

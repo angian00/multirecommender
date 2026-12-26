@@ -10,6 +10,10 @@
   .card .poster { min-height: 146px; }
   .detail .poster { aspect-ratio: auto; min-height: 0; align-self: start; } .detail .no-cover { aspect-ratio: 2/3; }
   .ratings { grid-template-columns: repeat(5, 1fr); }
+  header .group { align-items: center; gap: 14px; }
+  .wide { grid-column: 1 / -1; } .wide h3 { padding-right: 84px; }
+  .choices { display: flex; flex-direction: column; gap: 8px; } .choices button { text-align: left; }
+  .paste { display: flex; gap: 6px; } .paste input { flex: 1; min-width: 0; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; min-height: 44px; }
   .no-cover { display: flex; align-items: center; justify-content: center; padding: 8px; text-align: center; color: var(--muted); font-size: .8rem; overflow-wrap: anywhere; }
 </style>
 </head>
@@ -17,7 +21,7 @@
 <main>
   <header>
     <h1>Cosa leggo</h1>
-    <a href="/">Film e serie</a>
+    <span class="group"><button id="bookmark">Salva link da altri siti</button><a class="home" href="/">Film e serie</a></span>
   </header>
   <div class="filters">
     <div class="group" id="views" role="group" aria-label="Elenco"></div>
@@ -34,17 +38,20 @@
 <dialog id="dialog" aria-labelledby="detail-title"><button id="close">Chiudi</button><div class="detail" id="detail"></div></dialog>
 <div id="toast" role="status" hidden><span></span><button>Annulla</button></div>
 <script type="module">
+import { SERVICES, bookmarklet, candidates, parseLink } from "/book-links.js";
 import { answer, libraryLoaded, load, loadLibrary, readBooks, start, suggestions, today } from "/backend-books.js";
 
 const $ = id => document.getElementById(id);
 const PAGE_SIZE = 48;
+const SEARCH_MEMORY = 2 * 60 * 60 * 1000; // due ore
 const VIEWS = [["all", "Consigliati"], ["to_read", "Da leggere"], ["library", "Già letti"]];
 const SOURCES = { "": "Tutte le provenienze", kindle: "Già miei su Kindle", list: "Dalla mia lista", goodreads: "Da Goodreads", new: "Proposte nuove" };
 const PLACES = {
   "": ["Ovunque", () => true],
   apple: ["Apple Books sotto i 10 €", item => item.links.apple],
+  linked: ["Con un link salvato", item => item.mlol_url || item.kindle_url],
   mlol: ["Trovati su MLOL", item => item.mlol === "yes"],
-  unchecked: ["MLOL da controllare", item => item.links.mlol && !item.mlol],
+  unchecked: ["MLOL da controllare", item => item.links.mlol && !item.mlol && !item.mlol_url],
 };
 const STATUS_LABELS = { read: "letto", reading: "in lettura", abandoned: "abbandonato", to_read: "da leggere", dismissed: "non verrà più proposto" };
 const filters = { view: "all", source: "", where: "", category: "", sort: "date" };
@@ -149,14 +156,110 @@ function render() {
 
 const link = (href, textContent, className = "button") => make("a", { href, textContent, className, target: "_blank", rel: "noreferrer" });
 
+// Ricorda l'ultima ricerca aperta da una scheda: aiuta il segnalibro a proporre il libro giusto.
+function remember(item, service) {
+  try { localStorage.setItem("last-search", JSON.stringify({ key: item.key, service, at: Date.now() })); } catch {}
+}
+function lastSearched(service) {
+  try {
+    const last = JSON.parse(localStorage.getItem("last-search"));
+    if (last.service === service && Date.now() - last.at < SEARCH_MEMORY) return last.key;
+  } catch {}
+  return null;
+}
+
 function shops(item) {
-  if (!item.links) return null;
-  const { kindle, apple, mlol } = item.links;
+  const { kindle, apple, mlol } = item.links ?? {};
   const translated = item.original_english && apple?.language === "it" ? " in italiano" : "";
-  return make("div", { className: "offers" },
-    link(kindle, item.source === "kindle" ? "Il tuo ebook su Amazon" : "Cerca su Kindle"),
+  const place = (service, saved, search, label) => {
+    if (saved) return link(saved, `Apri su ${SERVICES[service]}`);
+    if (!search) return null;
+    const button = link(search, label);
+    button.addEventListener("click", () => remember(item, service));
+    return button;
+  };
+  const buttons = [
+    place("kindle", item.kindle_url, kindle, item.source === "kindle" ? "Il tuo ebook su Amazon" : "Cerca su Kindle"),
     apple ? link(apple.url, `Apple Books${translated}, ${euro(apple.price)}`) : null,
-    mlol ? link(mlol, "Cerca su MLOL") : null);
+    place("mlol", item.mlol_url, mlol, "Cerca su MLOL"),
+  ].filter(Boolean);
+  return buttons.length ? make("div", { className: "offers" }, ...buttons) : null;
+}
+
+const linkChanges = ({ service, url }) => service === "mlol" ? { mlol_url: url, mlol: "yes" } : { kindle_url: url };
+
+async function saveLink(item, changes, message) {
+  if (await send(item, changes, `${item.title}: ${message}`)) openDetail({ ...item, ...changes });
+}
+
+function linkEditor(item) {
+  const input = make("input", { type: "text", inputMode: "url", placeholder: "Incolla link MLOL o Kindle", ariaLabel: "Incolla link MLOL o Kindle", autocomplete: "off" });
+  const form = make("form", { className: "paste", onsubmit: event => {
+    event.preventDefault();
+    try {
+      const parsed = parseLink(input.value);
+      input.setCustomValidity("");
+      saveLink(item, linkChanges(parsed), `link ${SERVICES[parsed.service]} salvato`);
+    } catch (error) { input.setCustomValidity(error.message); input.reportValidity(); }
+  } }, input, make("button", { textContent: "Salva link" }));
+  form.noValidate = true;
+  input.oninput = () => input.setCustomValidity("");
+  const saved = Object.keys(SERVICES).filter(service => item[`${service}_url`]);
+  return make("div", { className: "choices" }, form, saved.length ? make("div", { className: "group" }, ...saved.map(service =>
+    make("button", { textContent: `Togli link ${SERVICES[service]}`, onclick: () => saveLink(item, { [`${service}_url`]: null }, `link ${SERVICES[service]} tolto`) }))) : null);
+}
+
+// Pagina aperta dal segnalibro: si tocca il libro a cui assegnare il link.
+function openAssign(parsed, pageTitle) {
+  const books = [...suggestions(), ...readBooks()];
+  const list = make("div", { className: "choices" });
+  const show = found => list.replaceChildren(...found.map(item => make("button", {
+    onclick: () => saveLink(item, linkChanges(parsed), `link ${SERVICES[parsed.service]} salvato`),
+  }, make("strong", { textContent: item.title }), make("div", { className: "small muted", textContent: [item.other_title, item.author, year(item.year)].filter(Boolean).join(" · ") }))));
+  const proposed = candidates(books, pageTitle, lastSearched(parsed.service));
+  const searchBox = make("input", { type: "search", placeholder: "Cerca un altro libro", ariaLabel: "Cerca un altro libro" });
+  searchBox.oninput = () => {
+    const wanted = plain(searchBox.value.trim());
+    show(wanted ? books.filter(item => plain([item.title, item.other_title ?? "", item.author].join(" ")).includes(wanted)).slice(0, 8) : proposed);
+  };
+  show(proposed);
+  $("detail").replaceChildren(make("div", { className: "wide" },
+    make("h3", { id: "detail-title", textContent: `A quale libro va il link ${SERVICES[parsed.service]}?` }),
+    make("p", { className: "muted", textContent: pageTitle.slice(0, 150) }),
+    proposed.length ? null : make("p", { textContent: "Non ho riconosciuto il libro: cercalo qui sotto." }),
+    list, searchBox));
+  $("dialog").showModal();
+}
+
+async function assignFromBookmark(hash) {
+  const parameters = new URLSearchParams(hash.slice(1));
+  if (!parameters.has("link")) return;
+  try {
+    const parsed = parseLink(parameters.get("link"));
+    await loadLibrary();
+    openAssign(parsed, parameters.get("title") ?? "");
+  } catch (error) { toast(error.message); }
+}
+
+function openBookmarkHelp() {
+  const code = bookmarklet(location.origin);
+  const copy = make("button", { textContent: "Copia il codice", onclick: async () => {
+    try { await navigator.clipboard.writeText(code); copy.textContent = "Copiato"; } catch { box.hidden = false; box.select(); }
+  } });
+  const box = make("textarea", { value: code, readOnly: true, rows: 5, hidden: true, ariaLabel: "Codice del segnalibro" });
+  const steps = items => make("ol", {}, ...items.map(textContent => make("li", { textContent })));
+  $("detail").replaceChildren(make("div", { className: "wide" },
+    make("h3", { id: "detail-title", textContent: "Salva link da MLOL e Amazon" }),
+    make("p", { textContent: "Il segnalibro assegna a un libro la pagina di MLOL o di Amazon che stai guardando. Si installa una volta per dispositivo; poi, sulla pagina del libro, basta toccarlo." }),
+    make("strong", { textContent: "Su iPad, con Safari" }),
+    steps(["Tocca “Copia il codice” qui sotto.", "Aggiungi questa pagina ai segnalibri, con il nome “Salva in Cosa leggo”.", "Apri i segnalibri, tocca Modifica, scegli quello appena creato e sostituisci l'indirizzo con il codice copiato."]),
+    copy, box,
+    make("strong", { textContent: "Sul PC, con Chrome" }),
+    make("p", {}, "Trascina questo pulsante nella barra dei preferiti (Ctrl+Maiusc+B per mostrarla): ",
+      make("a", { className: "button", href: code, textContent: "Salva in Cosa leggo", onclick: event => { event.preventDefault(); toast("Trascinalo nella barra dei preferiti: qui non fa nulla", () => { $("toast").hidden = true; }); } })),
+    make("p", { className: "small muted", textContent: "In alternativa, copia l'indirizzo del libro e incollalo nella sua scheda." })));
+  $("dialog").showModal();
+  $("dialog").scrollTop = 0;
 }
 
 function mlolCheck(item) {
@@ -166,7 +269,8 @@ function mlolCheck(item) {
       const pressed = item.mlol === value;
       return make("button", { textContent: label, ariaPressed: pressed, onclick: async () => {
         const mlol = pressed ? null : value;
-        if (await send(item, { mlol }, `${item.title}: ${mlol ? (mlol === "yes" ? "c'è su MLOL" : "non c'è su MLOL") : "esito MLOL tolto"}`)) openDetail({ ...item, mlol });
+        const changes = { mlol, mlol_url: mlol === "yes" ? item.mlol_url ?? null : null };
+        if (await send(item, changes, `${item.title}: ${mlol ? (mlol === "yes" ? "c'è su MLOL" : "non c'è su MLOL") : "esito MLOL tolto"}`)) openDetail({ ...item, ...changes });
       } });
     }));
 }
@@ -200,7 +304,7 @@ function openDetail(item) {
       item.summary ? make("p", { textContent: item.summary }) : null,
       !read && item.reason ? make("p", { className: "small", textContent: `Perché te lo consiglio: ${item.reason}` }) : null,
       minutes ? make("p", { className: "small muted", textContent: minutes }) : null,
-      shops(item), mlolCheck(item),
+      shops(item), mlolCheck(item), linkEditor(item),
       reference ? make("p", {}, link(...reference, "")) : null,
       make("div", { className: "actions" },
         make("span", { textContent: item.rating ? "Cambia voto" : "Letto? Dai un voto" }),
@@ -243,8 +347,13 @@ const send = (item, changes, message) => attempt(async () => {
 for (const id of ["source", "where", "category", "sort"]) $(id).onchange = event => update({ [id]: event.target.value });
 $("search").oninput = event => { search = plain(event.target.value.trim()); limit = PAGE_SIZE; render(); };
 $("more").onclick = () => { limit += PAGE_SIZE; render(); };
+$("bookmark").onclick = openBookmarkHelp;
 $("close").onclick = () => $("dialog").close();
 $("dialog").onclick = event => { if (event.target === $("dialog")) $("dialog").close(); };
+
+// Il link portato dal segnalibro si usa una volta sola, anche se prima serve l'accesso.
+let incoming = location.hash;
+if (incoming) history.replaceState(null, "", location.pathname);
 
 start(async () => {
   if (!(filters.source in SOURCES)) filters.source = "";
@@ -253,6 +362,9 @@ start(async () => {
   if (!categories.includes(filters.category)) filters.category = "";
   render();
   if (isLibrary()) await openLibrary();
+  const hash = incoming;
+  incoming = "";
+  await assignFromBookmark(hash);
 }).catch(error => { $("status").textContent = error.message; });
 </script>
 </body>

@@ -70,9 +70,9 @@ class BookAnswersTest(unittest.TestCase):
         self.assertTrue(book_suggestions.already_known({"title": "Altro titolo", "author": "D. Goodis"}, {"key": "/works/OL1W"}, books, works))
 
     def test_empty_answer_cancels_the_previous_one(self):
-        book_answers.record("openlibrary:OL1W", "dismissed", None, None, None, None, "2026-12-26")
+        book_answers.record("openlibrary:OL1W", {"status": "dismissed", "rating": None, "category": None}, "2026-12-26")
         self.assertNotIn("openlibrary:OL1W", self.views()[0])
-        book_answers.record("openlibrary:OL1W", None, None, None, None, None, "2026-12-27")
+        book_answers.record("openlibrary:OL1W", {"status": None, "rating": None, "category": None}, "2026-12-27")
         self.assertIn("openlibrary:OL1W", self.views()[0])
 
     def test_category_is_required_and_unique(self):
@@ -80,9 +80,20 @@ class BookAnswersTest(unittest.TestCase):
         self.assertIsNone(book_answers.shelf_category(ambiguous))
         store.save("books", {"5": book("Emma", "to_read"), "6": book("Persuasion", "read", 4), "7": ambiguous})
         with self.assertRaises(book_answers.BookAnswerError):
-            book_answers.record("goodreads:7", "read", 3, None, None, None, "2026-12-26")
-        book_answers.record("goodreads:7", None, None, None, None, "romance", "2026-12-26")
+            book_answers.record("goodreads:7", {"status": "read", "rating": 3, "category": None}, "2026-12-26")
+        book_answers.record("goodreads:7", {"status": None, "rating": None, "category": "romance"}, "2026-12-26")
         self.assertEqual(self.views()[1]["goodreads:7"]["category"], "romance")
+
+    def test_saved_links_are_kept_and_checked(self):
+        good = {"mlol": "yes", "mlol_url": "https://milano.medialibrary.it/media/scheda.aspx?id=1", "kindle_url": "https://www.amazon.it/dp/B004ABCDEF"}
+        for key in ("openlibrary:OL1W", "goodreads:6"):
+            book_answers.record(key, good, "2026-12-26")
+        suggested, library = self.views()
+        self.assertEqual(suggested["openlibrary:OL1W"]["mlol_url"], good["mlol_url"])
+        self.assertEqual(library["goodreads:6"]["kindle_url"], good["kindle_url"])
+        for bad in ({"mlol_url": "https://medialibrary.it.example.com/x"}, {"kindle_url": "javascript:alert(1)"}):
+            with self.assertRaises(book_answers.BookAnswerError):
+                book_answers.record("goodreads:6", bad, "2026-12-26")
 
     def test_key_without_open_library(self):
         self.assertEqual(book_answers.suggestion_key({**NEW, "open_library": None}), "title:down-there-david-goodis")

@@ -23,6 +23,15 @@ MLOL_OUTCOMES = ("yes", "no")
 MAX_RATING = 5
 KEY_FORMAT = re.compile(r"goodreads:[0-9]+|kindle:[A-Z0-9]{10}|openlibrary:OL[0-9]+W|title:[a-z0-9-]{1,200}")
 
+# Link salvati a mano, dal segnalibro o incollati nella scheda: gli stessi formati sono in firestore.rules.
+LINK_FORMATS = {
+    "mlol_url": re.compile(r"https://[a-z0-9-]+\.medialibrary\.it/[!-~]{1,500}"),
+    "kindle_url": re.compile(
+        r"https://(www\.amazon\.(it|com|co\.uk|de|fr|es)/dp/[A-Z0-9]{10}|(amzn\.eu|amzn\.to|a\.co)/[A-Za-z0-9/]{1,60})"
+    ),
+}
+FIELDS = ("status", "rating", "mlol", "date_read", "category", *LINK_FORMATS)
+
 
 class BookAnswerError(ValueError):
     """Risposta non valida."""
@@ -45,14 +54,13 @@ def shelf_category(book: dict) -> str | None:
     return categories[0] if len(categories) == 1 else None
 
 
-def validate(
-    key: str, status: str | None, rating: int | None, mlol: str | None, date_read: str | None, category: str | None
-) -> None:
+def validate(key: str, answer: dict) -> None:
+    status, rating, date_read = (answer.get(name) for name in ("status", "rating", "date_read"))
     if not KEY_FORMAT.fullmatch(key):
         raise BookAnswerError("libro sconosciuto")
-    if status is not None and status not in STATUSES or mlol is not None and mlol not in MLOL_OUTCOMES:
+    if status not in (None, *STATUSES) or answer.get("mlol") not in (None, *MLOL_OUTCOMES):
         raise BookAnswerError("risposta sconosciuta")
-    if category not in CATEGORIES and (category is not None or status in LIBRARY_STATUSES):
+    if answer.get("category") not in CATEGORIES and (answer.get("category") is not None or status in LIBRARY_STATUSES):
         raise BookAnswerError("categoria mancante o sconosciuta")
     if rating is not None and (status not in RATEABLE or type(rating) is not int or not 1 <= rating <= MAX_RATING):
         raise BookAnswerError("voto non valido")
@@ -63,10 +71,13 @@ def validate(
             valid = False
         if not valid:
             raise BookAnswerError("data di fine lettura non valida")
+    for name, pattern in LINK_FORMATS.items():
+        if answer.get(name) is not None and not pattern.fullmatch(answer[name]):
+            raise BookAnswerError("link non valido")
 
 
 def state(answer: dict | None) -> dict:
-    return {name: (answer or {}).get(name) for name in ("status", "rating", "mlol", "date_read")}
+    return {name: (answer or {}).get(name) for name in FIELDS if name != "category"}
 
 
 def suggestions_view(suggestions: dict, answers: dict) -> list[dict]:
@@ -106,7 +117,8 @@ def library_view(books: dict, covers: dict, answers: dict) -> list[dict]:
             card = {"year": None, "cover": None, "date_read": None, **cards.get(key, {}), **known}
             cards[key] = {**card, "date": card["date_read"] or answer["date"]}
         elif key in cards:
-            cards[key].update(mlol=answer["mlol"], category=answer.get("category") or cards[key]["category"])
+            cards[key].update({name: answer.get(name) for name in ("mlol", *LINK_FORMATS)})
+            cards[key]["category"] = answer.get("category") or cards[key]["category"]
     return [{"mlol": None, "key": key, **card} for key, card in cards.items() if card["status"] in LIBRARY_STATUSES]
 
 
@@ -123,15 +135,14 @@ def describe(key: str, suggestions: dict, books: dict, covers: dict, answers: di
     return None
 
 
-def record(
-    key: str, status: str | None, rating: int | None, mlol: str | None, date_read: str | None, category: str | None, date: str
-) -> None:
-    """date è il giorno della risposta, date_read quello di fine lettura."""
+def record(key: str, answer: dict, date: str) -> None:
+    """answer contiene FIELDS; date è il giorno della risposta, date_read quello di fine lettura."""
     answers = store.load("book_answers")
     book = describe(key, store.load("book_suggestions"), store.load("books"), store.load("book_covers"), answers)
     if not book:
         raise BookAnswerError("libro sconosciuto")
-    category = category or book["category"]
-    validate(key, status, rating, mlol, date_read, category)
-    answers[key] = {**book, "status": status, "rating": rating, "mlol": mlol, "date_read": date_read, "category": category, "date": date}
+    answer = {name: answer.get(name) for name in FIELDS}
+    answer["category"] = answer["category"] or book["category"]
+    validate(key, answer)
+    answers[key] = {**book, **answer, "date": date}
     store.save("book_answers", answers)

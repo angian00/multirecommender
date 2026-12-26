@@ -20,10 +20,8 @@ def apply_answers(firestore: cloud.Firestore) -> list[dict]:
     for document in documents:
         key = field(document, "key")
         try:
-            book_answers.record(
-                key, field(document, "status"), field(document, "rating"), field(document, "mlol"),
-                field(document, "date_read"), field(document, "category"), document["updateTime"][:10],
-            )
+            answer = {name: field(document, name) for name in book_answers.FIELDS}
+            book_answers.record(key, answer, document["updateTime"][:10])
         except BookAnswerError as error:
             print(f"Risposta scartata per {key}: {error}")
     print(f"Risposte sui libri registrate: {len(documents)}")
