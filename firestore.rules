@@ -17,6 +17,28 @@ service cloud.firestore {
       allow read: if isOwner();
     }
 
+    match /apps/books/library/{document} {
+      allow read: if isOwner();
+    }
+
+    match /apps/books/answers/{document} {
+      allow read, delete: if isOwner();
+      allow create, update: if isOwner() && isBookAnswer(request.resource.data);
+
+      // Uno stato nullo annulla la risposta precedente; mlol dice se il libro è nel catalogo del prestito digitale.
+      function isBookAnswer(answer) {
+        return answer.keys().hasOnly(['key', 'status', 'rating', 'mlol', 'at'])
+          && answer.keys().hasAll(['key', 'status', 'rating', 'mlol', 'at'])
+          && answer.key.matches('goodreads:[0-9]+|kindle:[A-Z0-9]{10}|openlibrary:OL[0-9]+W|title:[a-z0-9-]{1,200}')
+          && document == answer.key.replace(':', '_')
+          && (answer.status == null || answer.status in ['read', 'reading', 'abandoned', 'to_read', 'dismissed'])
+          && (answer.rating == null || (answer.rating is int && answer.rating >= 1 && answer.rating <= 5
+            && answer.status in ['read', 'abandoned']))
+          && (answer.mlol == null || answer.mlol in ['yes', 'no'])
+          && answer.at == request.time;
+      }
+    }
+
     match /apps/recommender/answers/{document} {
       allow read, delete: if isOwner();
       allow create, update: if isOwner() && isAnswer(request.resource.data);

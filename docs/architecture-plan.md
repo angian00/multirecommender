@@ -42,7 +42,7 @@ La pagina `/serie` non è online: usa ricerche TMDB in tempo reale e resta sul P
 Questo progetto, `contenuti_firebase` e i prossimi (per esempio gli avvisi sugli sconti Amazon) hanno repository e sviluppo separati, ma la stessa infrastruttura gratuita:
 
 - un solo progetto Firebase, `contenuti-angian`, con piano Spark, che non prevede addebiti: oltre le soglie il servizio si ferma fino al giorno dopo;
-- un sito Hosting per ogni app, con il proprio indirizzo. La pagina di ingresso comune è <https://contenuti-angian.web.app>, che nella sezione *Recommendation* rimanda a film e serie e, in futuro, ai libri;
+- un sito Hosting per ogni app, con il proprio indirizzo. La pagina di ingresso comune è <https://contenuti-angian.web.app>, che nella sezione *Recommendation* rimanda a film e serie e a libri. I libri sono una pagina dello stesso sito dei film, per avere un solo accesso.
 - in Firestore ogni app sta sotto `apps/<nome>`;
 - i lavori periodici girano su GitHub Actions. Le Cloud Functions richiedono il piano a consumo e non si usano.
 

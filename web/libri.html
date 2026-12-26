@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cosa leggo</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+  .card { grid-template-columns: 96px 1fr; }
+  .card .poster { min-height: 146px; }
+  .detail .poster { aspect-ratio: auto; min-height: 0; align-self: start; } .detail .no-cover { aspect-ratio: 2/3; }
+  .ratings { grid-template-columns: repeat(5, 1fr); }
+  .no-cover { display: flex; align-items: center; justify-content: center; padding: 8px; text-align: center; color: var(--muted); font-size: .8rem; overflow-wrap: anywhere; }
+  .button.plain { background: var(--panel); color: var(--ink); border-color: var(--line); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Cosa leggo</h1>
+    <a href="/">Film e serie</a>
+  </header>
+  <div class="filters">
+    <div class="group" id="views" role="group" aria-label="Elenco"></div>
+    <select id="source" aria-label="Provenienza"></select>
+    <select id="where" aria-label="Dove leggerlo"></select>
+    <select id="genre" aria-label="Genere"></select>
+    <input type="search" id="search" placeholder="Cerca titolo o autore" aria-label="Cerca titolo o autore">
+    <select id="sort" aria-label="Ordine"><option value="date">Più recenti</option><option value="rating">Voto più alto</option></select>
+  </div>
+  <p id="status" class="muted small" aria-live="polite">Carico i consigli…</p>
+  <section id="list" aria-label="Libri"></section>
+  <button id="more" hidden>Mostra altri</button>
+</main>
+<dialog id="dialog" aria-labelledby="detail-title"><button id="close">Chiudi</button><div class="detail" id="detail"></div></dialog>
+<div id="toast" role="status" hidden><span></span><button>Annulla</button></div>
+<script type="module">
+import { answer, libraryLoaded, load, loadLibrary, readBooks, start, suggestions } from "/backend-books.js";
+
+const $ = id => document.getElementById(id);
+const PAGE_SIZE = 48;
+const VIEWS = [["all", "Consigliati"], ["to_read", "Da leggere"], ["library", "Già letti"]];
+const SOURCES = { "": "Tutte le provenienze", kindle: "Già miei su Kindle", list: "Dalla mia lista", goodreads: "Da Goodreads", new: "Proposte nuove" };
+const PLACES = {
+  "": ["Ovunque", () => true],
+  apple: ["Apple Books sotto i 10 €", item => item.links.apple],
+  mlol: ["Trovati su MLOL", item => item.mlol === "yes"],
+  unchecked: ["MLOL da controllare", item => item.links.mlol && !item.mlol],
+};
+const STATUS_LABELS = { read: "letto", reading: "in lettura", abandoned: "abbandonato", to_read: "da leggere", dismissed: "non verrà più proposto" };
+const filters = { view: "all", source: "", where: "", genre: "", sort: "date" };
+try { Object.assign(filters, JSON.parse(localStorage.getItem("book-filters"))); } catch {}
+let generated = "", search = "", limit = PAGE_SIZE, toastTimer;
+
+function make(tag, properties = {}, ...children) {
+  const element = Object.assign(document.createElement(tag), properties);
+  element.append(...children.filter(child => child !== null && child !== undefined));
+  return element;
+}
+const plain = text => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+const score = value => value.toLocaleString("it", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const euro = value => value ? value.toLocaleString("it", { style: "currency", currency: "EUR" }) : "gratis";
+const capital = text => text[0].toUpperCase() + text.slice(1);
+const titleOf = item => item.title_it || item.title;
+const isLibrary = () => filters.view === "library";
+// Anche i libri della mia lista e di Goodreads sono già "da leggere", senza doverli segnare di nuovo.
+const wanted = item => item.status === "to_read" || ["list", "goodreads"].includes(item.source);
+const found = item => !search || plain([titleOf(item), item.title, item.author].join(" ")).includes(search);
+const year = value => value < 0 ? `${-value} a.C.` : value;
+
+function cover(item, size) {
+  const placeholder = make("div", { className: "poster no-cover", textContent: titleOf(item) });
+  if (!item.cover) return placeholder;
+  const image = make("img", { className: "poster", alt: "", loading: "lazy", src: `https://covers.openlibrary.org/b/id/${Number(item.cover)}-${size}.jpg` });
+  image.onerror = () => image.replaceWith(placeholder);
+  return image;
+}
+
+function matching(ignoreGenre) {
+  if (isLibrary()) {
+    const byDate = (a, b) => (b.date ?? "").localeCompare(a.date ?? "");
+    return readBooks().filter(found).sort(filters.sort === "rating" ? (a, b) => (b.rating ?? 0) - (a.rating ?? 0) || byDate(a, b) : byDate);
+  }
+  return suggestions().filter(item => found(item) &&
+    (filters.view !== "to_read" || wanted(item)) &&
+    (!filters.source || item.source === filters.source) &&
+    PLACES[filters.where][1](item) &&
+    (ignoreGenre || !filters.genre || item.genre === filters.genre));
+}
+
+function options(id, entries) {
+  $(id).replaceChildren(...entries.map(([value, label]) => make("option", { value, textContent: label })));
+  $(id).value = filters[id];
+}
+
+function update(changes) {
+  Object.assign(filters, changes);
+  try { localStorage.setItem("book-filters", JSON.stringify(filters)); } catch {}
+  limit = PAGE_SIZE;
+  render();
+  if (isLibrary() && !libraryLoaded()) openLibrary();
+}
+
+async function openLibrary() {
+  try { await loadLibrary(); render(); } catch (error) { $("status").textContent = error.message; }
+}
+
+const verdict = item => [item.rating ? `Il tuo voto ${item.rating} su 5` : "", item.status === "read" ? (item.rating ? "" : "letto, senza voto") : STATUS_LABELS[item.status] ?? ""].filter(Boolean).join(" · ");
+const places = item => [
+  item.source === "kindle" ? "Già tuo su Kindle" : "", item.links?.apple ? `Apple Books ${euro(item.links.apple.price)}` : "", item.mlol === "yes" ? "su MLOL" : "",
+].filter(Boolean).join(" · ");
+
+function card(item) {
+  const suggested = Boolean(item.links) && !["read", "reading", "abandoned"].includes(item.status);
+  return make("button", { className: "card", onclick: () => openDetail(item) },
+    cover(item, "M"),
+    make("div", {},
+      make("h2", { textContent: titleOf(item) }),
+      make("p", { className: "muted small", textContent: [item.author, year(item.year), item.genre].filter(Boolean).join(" · ") }),
+      make("p", { className: "small score", textContent: suggested ? `Voto previsto ${score(item.predicted)}` : verdict(item) }),
+      suggested && item.reason ? make("p", { className: "small reason", textContent: item.reason }) : null,
+      suggested ? make("p", { className: "where", textContent: places(item) }) : null));
+}
+
+function render() {
+  $("views").replaceChildren(...VIEWS.map(([value, label]) => {
+    const button = make("button", { textContent: label, onclick: () => update({ view: value }) });
+    button.setAttribute("aria-pressed", filters.view === value);
+    return button;
+  }));
+  for (const id of ["source", "where", "genre"]) $(id).hidden = isLibrary();
+  $("sort").hidden = !isLibrary();
+  $("sort").value = filters.sort;
+  if (isLibrary() && !libraryLoaded()) {
+    $("status").textContent = "Carico i libri letti…";
+    $("list").replaceChildren();
+    $("more").hidden = true;
+    return;
+  }
+  options("source", Object.entries(SOURCES));
+  options("where", Object.entries(PLACES).map(([value, [label]]) => [value, label]));
+  if (!isLibrary()) {
+    const genres = new Set(matching(true).map(item => item.genre).filter(Boolean));
+    if (filters.genre) genres.add(filters.genre);
+    options("genre", [["", "Tutti i generi"], ...[...genres].sort((a, b) => a.localeCompare(b, "it")).map(name => [name, capital(name)])]);
+  }
+  const items = matching();
+  const updated = generated && !isLibrary() ? `scelti il ${new Date(generated).toLocaleDateString("it", { dateStyle: "long" })}` : "";
+  $("status").textContent = [`${items.length} ${items.length === 1 ? "libro" : "libri"}`, updated].filter(Boolean).join(" · ");
+  $("list").replaceChildren(...items.slice(0, limit).map(card));
+  if (!items.length) $("list").append(make("p", { textContent: "Nessun libro con questi filtri. Prova a toglierne uno." }));
+  $("more").hidden = items.length <= limit;
+}
+
+const link = (href, textContent, className = "button") => make("a", { href, textContent, className, target: "_blank", rel: "noreferrer" });
+
+function shops(item) {
+  if (!item.links) return null;
+  const { kindle, apple, mlol } = item.links;
+  return make("div", { className: "offers" },
+    link(kindle, item.source === "kindle" ? "Il tuo ebook su Amazon" : "Cerca su Kindle"),
+    apple ? link(apple.url, `Apple Books, ${euro(apple.price)}`) : null,
+    mlol ? link(mlol, "Cerca su MLOL") : null);
+}
+
+function mlolCheck(item) {
+  if (!item.links?.mlol) return null;
+  return make("div", { className: "group", style: "align-items:center" }, make("span", { className: "small muted", textContent: "Su MLOL" }),
+    ...[["yes", "C'è"], ["no", "Non c'è"]].map(([value, label]) => {
+      const pressed = item.mlol === value;
+      return make("button", { textContent: label, ariaPressed: pressed, onclick: async () => {
+        const mlol = pressed ? null : value;
+        if (await send(item, { mlol }, `${titleOf(item)}: ${mlol ? (mlol === "yes" ? "c'è su MLOL" : "non c'è su MLOL") : "esito MLOL tolto"}`)) openDetail({ ...item, mlol });
+      } });
+    }));
+}
+
+function page(item) {
+  const [kind, id] = item.key.split(":");
+  if (kind === "goodreads") return ["https://www.goodreads.com/book/show/" + id, "Scheda su Goodreads"];
+  if (kind === "openlibrary") return ["https://openlibrary.org/works/" + id, "Scheda su Open Library"];
+  return null;
+}
+
+function openDetail(item) {
+  const facts = [item.title_it && item.title_it !== item.title ? item.title : null, item.author, year(item.year), item.genre];
+  const read = ["read", "reading", "abandoned"].includes(item.status);
+  const minutes = item.minutes ? `Hai già letto per ${item.minutes >= 60 ? `${Math.floor(item.minutes / 60)} h e ` : ""}${item.minutes % 60} min` : "";
+  const reference = page(item);
+  const record = (status, rating = null) => send(item, { status, rating }, `${titleOf(item)}: ${rating ? `voto ${rating}` : STATUS_LABELS[status]}`);
+  $("detail").replaceChildren(
+    cover(item, "L"),
+    make("div", {},
+      make("h3", { id: "detail-title", textContent: titleOf(item) }),
+      make("p", { className: "muted", textContent: facts.filter(Boolean).join(" · ") }),
+      make("p", { textContent: read ? verdict(item) : [`Voto previsto ${score(item.predicted)} su 5`, SOURCES[item.source], item.status ? STATUS_LABELS[item.status] : ""].filter(Boolean).join(" · ") }),
+      !read && item.reason ? make("p", { textContent: item.reason }) : null,
+      minutes ? make("p", { className: "small muted", textContent: minutes }) : null,
+      shops(item), mlolCheck(item),
+      reference ? make("p", {}, link(...reference, "")) : null,
+      make("div", { className: "actions" },
+        make("span", { textContent: item.rating ? "Cambia voto" : "Letto? Dai un voto" }),
+        make("div", { className: "ratings" }, ...[1, 2, 3, 4, 5].map(value =>
+          make("button", { textContent: value, ariaLabel: `Voto ${value} su 5`, ariaPressed: item.rating === value, onclick: () => record("read", value) }))),
+        make("div", { className: "group" }, ...[["read", "Letto, senza voto"], ["reading", "In lettura"], ["abandoned", "Abbandonato"], ["to_read", "Da leggere"], ["dismissed", "Non mi interessa"]]
+          .filter(([status]) => status !== item.status && !(item.rating && status === "read") && !(read && status === "dismissed"))
+          .map(([status, label]) => make("button", { textContent: label, onclick: () => record(status) }))))));
+  if (!$("dialog").open) $("dialog").showModal();
+  $("dialog").scrollTop = 0;
+}
+
+function toast(message, undo) {
+  clearTimeout(toastTimer);
+  $("toast").className = undo ? "" : "error";
+  $("toast").firstElementChild.textContent = message;
+  $("toast").lastElementChild.hidden = !undo;
+  $("toast").lastElementChild.onclick = undo;
+  $("toast").hidden = false;
+  toastTimer = setTimeout(() => { $("toast").hidden = true; }, 8000);
+}
+
+let sending = false;
+async function attempt(action) {
+  if (sending) return false;
+  sending = true;
+  try { await action(); render(); return true; }
+  catch (error) { $("dialog").close(); toast(error.message); return false; }
+  finally { sending = false; }
+}
+const send = (item, changes, message) => attempt(async () => {
+  const undo = await answer(item, changes);
+  $("dialog").close();
+  toast(message, () => attempt(async () => { await undo(); $("dialog").close(); $("toast").hidden = true; }));
+});
+
+for (const id of ["source", "where", "genre", "sort"]) $(id).onchange = event => update({ [id]: event.target.value });
+$("search").oninput = event => { search = plain(event.target.value.trim()); limit = PAGE_SIZE; render(); };
+$("more").onclick = () => { limit += PAGE_SIZE; render(); };
+$("close").onclick = () => $("dialog").close();
+$("dialog").onclick = event => { if (event.target === $("dialog")) $("dialog").close(); };
+
+start(async () => {
+  if (!(filters.source in SOURCES)) filters.source = "";
+  if (!(filters.where in PLACES)) filters.where = "";
+  generated = await load();
+  render();
+  if (isLibrary()) await openLibrary();
+}).catch(error => { $("status").textContent = error.message; });
+</script>
+</body>
+</html>

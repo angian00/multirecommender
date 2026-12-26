@@ -1,5 +1,6 @@
 // Collegamento ai dati per la webapp locale: parla con pipeline/app_server.py.
 export const HAS_SERIES_PAGE = true;
+export const HAS_BOOKS_PAGE = false; // la pagina dei libri è solo online
 
 export async function api(path, body) {
   const options = body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };

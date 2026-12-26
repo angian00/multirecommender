@@ -25,7 +25,10 @@ from pipeline.tmdb import TmdbClient, read_setting
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 PAGES = {"/": "index.html", "/serie": "series.html"}
-BACKEND = "/backend.js"
+ASSETS = {
+    "/backend.js": ("backend-local.js", "text/javascript; charset=utf-8"),
+    "/style.css": ("style.css", "text/css; charset=utf-8"),
+}
 KEY_FILE = store.DATA_DIR / "cache" / "lan_key"
 KEY_COOKIE = "review_key"
 SYNC_DELAY_SECONDS = 30  # dopo l'ultima risposta, per non sincronizzare a ogni clic
@@ -187,8 +190,9 @@ def make_handler(session: ReviewSession, port: int, access_key: str | None = Non
                 return
             if url.path in PAGES:
                 self._send(200, (WEB_DIR / PAGES[url.path]).read_bytes(), "text/html; charset=utf-8")
-            elif url.path == BACKEND:
-                self._send(200, (WEB_DIR / "backend-local.js").read_bytes(), "text/javascript; charset=utf-8")
+            elif url.path in ASSETS:
+                name, content_type = ASSETS[url.path]
+                self._send(200, (WEB_DIR / name).read_bytes(), content_type)
             elif url.path == "/api/seen":
                 self._json(session.seen)
             elif url.path == "/api/queue":

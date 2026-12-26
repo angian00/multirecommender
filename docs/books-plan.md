@@ -61,6 +61,19 @@ Non esiste un'API pubblica documentata. Sul sito di Milano la ricerca è protett
 
 Soluzione: ogni scheda ha il pulsante **Cerca su MLOL**, che apre nel mio browser `https://milano.medialibrary.it/search?q=<titolo e autore>`. Il risultato si può annotare con un tocco (*c'è*, *non c'è*, con la data), così l'elenco si può filtrare e non si cerca due volte lo stesso libro. Se in futuro MLOL o la biblioteca offrissero un accesso ai dati del catalogo, si automatizza questo passaggio.
 
+## Dove leggere: collegamenti
+
+Per i libri non esiste un equivalente di JustWatch: i comparatori trovati (ricerca del 26/12/2026) confrontano prezzi di librerie, non coprono in modo verificabile il mercato italiano e non considerano MLOL. I collegamenti si costruiscono quindi per ogni servizio (`pipeline/book_links.py`):
+
+| Servizio | Collegamento | Disponibilità verificata |
+| --- | --- | --- |
+| Kindle, ebook già miei | scheda Amazon, dal codice ASIN dell'export | sì |
+| Kindle, altri libri | ricerca su amazon.it limitata agli ebook | no |
+| Apple Books | scheda del libro, dall'API di ricerca pubblica di Apple | sì, con prezzo (cache di 30 giorni); link mostrato solo sotto i 10 euro |
+| MLOL | ricerca sul sito di Milano | no |
+
+L'API ufficiale di Amazon (Creators API) richiede l'iscrizione al programma di affiliazione e almeno 10 vendite negli ultimi 30 giorni: non è utilizzabile per un progetto personale. Leggere le pagine di Amazon in automatico è escluso.
+
 ## Titolo originale
 
 Serve per riconoscere lo stesso libro in edizioni e lingue diverse. Nessuna fonte basta da sola: su 40 miei libri, quasi tutti traduzioni, Wikidata lo trova per 20, Open Library per 8, SBN per 1; almeno una fonte per 24. Wikidata va interrogato lentamente (una richiesta ogni 4 secondi).
@@ -72,6 +85,11 @@ Si parte senza Hardcover:
 1. **Proposte**: un modello linguistico legge i miei voti e propone libri, con titolo originale, voto previsto e motivo (`data/book_proposals.json`). Per ora lo si fa in una sessione di Claude Code, quando serve: i gusti in fatto di libri cambiano lentamente e non c'è bisogno di un aggiornamento notturno.
 2. **Verifica** (`python3 -m pipeline.book_suggestions data/book_proposals.json`): ogni libro deve esistere su Open Library con quell'autore e non deve essere già in libreria, neppure in traduzione. Così si eliminano i titoli inventati. Può scartare anche libri veri, con autori sotto pseudonimo o traslitterati in modo insolito.
 3. **Ordine**: per voto previsto.
+4. **Elenco leggibile** (`python3 -m pipeline.reading_list`): scrive `data/consigli-libri.md`.
+
+Le proposte hanno quattro provenienze: ebook già acquistati, mia lista personale di libri da leggere, "da leggere" di Goodreads, libri nuovi. Un libro presente in più elenchi compare una volta sola. Se nella lista personale c'è solo un autore, si propone un suo titolo.
+
+Regola: niente biografie, anche romanzate, di persone di cui ho già letto una biografia.
 
 Leggo in italiano e in inglese; per le altre lingue si propone la traduzione italiana.
 
@@ -91,14 +109,18 @@ Hardcover si aggiunge solo se, sugli stessi 80 libri, migliora questi numeri.
 
 ## Interfaccia
 
-Sito separato nello stesso progetto Firebase, collegato alla voce "Libri" della sezione *Recommendation*. Stesso accesso e stesso meccanismo di risposte dei film, in `apps/books`: letto (voto da 1 a 5), in lettura, abbandonato, da leggere, non mi interessa. Filtri per genere, lingua ed esito MLOL.
+Pagina `/libri` sullo stesso sito dei film (https://cosa-guardo-angian.web.app/libri), così basta un solo accesso con Google. È collegata alla voce "Libri" della sezione *Recommendation* e alla pagina dei film. È solo online: la webapp locale non la include.
 
-Le risposte date nella webapp restano nei miei dati: Goodreads non permette di scriverle in automatico.
+- **Elenchi**: consigliati; da leggere (mia lista, Goodreads e libri segnati sul sito); già letti, in lettura o abbandonati.
+- **Filtri**: provenienza, dove leggerlo (Apple Books sotto i 10 euro, trovati su MLOL, MLOL da controllare), genere, ricerca per titolo o autore.
+- **Risposte**: voto da 1 a 5, letto senza voto, in lettura, abbandonato, da leggere, non mi interessa, esito MLOL.
+
+Le risposte restano in Firestore (`apps/books/answers`) fino all'aggiornamento notturno: `python3 -m pipeline.books_online` le registra in `data/book_answers.json`, nel repository privato, e ripubblica consigli e libreria. Prevalgono sui dati di Goodreads, che non permette di scriverle in automatico, e contano nella generazione successiva: un libro letto o scartato non viene riproposto.
 
 ## Tappe
 
 1. **Import della libreria** (fatto).
 2. **Prima selezione** (fatta): proposte verificate e prova cieca.
-3. **Riscontro** sulla selezione: quali proposte mi interessano davvero.
-4. **Interfaccia** in locale, poi online.
+3. **Interfaccia** online (fatta).
+4. **Riscontro** dalle risposte sul sito: quali proposte mi interessano davvero.
 5. **Hardcover**, solo se migliora le previsioni.

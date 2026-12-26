@@ -97,16 +97,16 @@ def publish(firestore: Firestore) -> None:
     print(f"Pubblicati {len(payload['items'])} consigli e {len(seen)} titoli visti nella versione online")
 
 
-def publish_parts(firestore: Firestore, collection: str, payload: dict) -> None:
+def publish_parts(firestore: Firestore, collection: str, payload: dict, root: str = ROOT) -> None:
     """Sostituisce una raccolta con un JSON diviso in documenti, tutto insieme o niente."""
     text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     parts = [text[start : start + PART_SIZE] for start in range(0, len(text), PART_SIZE)]
     writes = [
-        firestore.write(f"{ROOT}/{collection}/part-{index:02}", {"index": {"integerValue": index}, "text": {"stringValue": part}})
+        firestore.write(f"{root}/{collection}/part-{index:02}", {"index": {"integerValue": index}, "text": {"stringValue": part}})
         for index, part in enumerate(parts)
     ]
     written = {write["update"]["name"] for write in writes}
-    old = {document["name"] for document in firestore.read_all(f"{ROOT}/{collection}")}
+    old = {document["name"] for document in firestore.read_all(f"{root}/{collection}")}
     firestore.commit(writes + [{"delete": name} for name in sorted(old - written)])
 
 

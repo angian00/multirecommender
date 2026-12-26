@@ -4,59 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cosa guardo stasera</title>
-<style>
-  :root { color-scheme: light dark; --bg: light-dark(#f6f5f1, #17191c); --panel: light-dark(#fff, #212429);
-    --ink: light-dark(#1d2024, #eceae4); --muted: light-dark(#5f646b, #a3a8af); --line: light-dark(#d9d7d0, #393e45);
-    --accent: light-dark(#0b6b5d, #5cc9b5); --on-accent: light-dark(#fff, #10201d); --error: light-dark(#a32020, #ff9d92); }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 system-ui, sans-serif; }
-  main { max-width: 1240px; margin: 0 auto; padding: 20px 16px 90px; }
-  header { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: baseline; justify-content: space-between; margin-bottom: 16px; }
-  h1 { font-size: 1.5rem; margin: 0; } h2 { font-size: 1.05rem; line-height: 1.25; margin: 0; } h3 { font-size: 1.5rem; line-height: 1.2; margin: 0; text-wrap: balance; }
-  p { margin: 0; } a { color: var(--accent); }
-  button, select, input[type=search], .button { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; min-height: 44px; cursor: pointer; }
-  .button { display: inline-flex; align-items: center; text-decoration: none; background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
-  input[type=search] { cursor: text; width: 220px; }
-  button[aria-pressed=true] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
-  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-  .filters { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 14px; }
-  .group { display: flex; flex-wrap: wrap; gap: 6px; }
-  .check { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
-  .check input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
-  .muted { color: var(--muted); } .small { font-size: .875rem; }
-  #status { margin: 0 0 14px; }
-  #list { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; }
-  .card { display: grid; grid-template-columns: 104px 1fr; gap: 14px; padding: 0; text-align: left; overflow: hidden; align-items: stretch; width: 100%; }
-  .card:hover { border-color: var(--accent); }
-  .card > div { padding: 12px 12px 12px 0; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
-  .poster { width: 100%; height: 100%; min-height: 156px; object-fit: cover; background: var(--line); display: block; }
-  .reason { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .where { margin-top: auto; font-weight: 600; font-size: .9rem; }
-  .score { font-variant-numeric: tabular-nums; white-space: nowrap; }
-  #more { display: block; margin: 20px auto 0; }
-  dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); padding: 0; width: min(820px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; }
-  dialog::backdrop { background: rgb(0 0 0 / .55); }
-  .detail { display: grid; grid-template-columns: 220px 1fr; gap: 24px; padding: 24px; }
-  .detail > div { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-  .detail .poster { height: auto; aspect-ratio: 2/3; border-radius: 6px; }
-  .detail ul { margin: 0; padding-left: 20px; }
-  .offers { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
-  .ratings { display: grid; grid-template-columns: repeat(10, 1fr); gap: 5px; } .ratings button { padding: 0; font-weight: 600; }
-  .actions { border-top: 1px solid var(--line); padding-top: 14px; display: flex; flex-direction: column; gap: 8px; }
-  #close { position: sticky; top: 8px; display: block; margin: 8px 8px -52px auto; z-index: 1; }
-  #detail-title { padding-right: 84px; }
-  #toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; gap: 14px; align-items: center; background: var(--ink); color: var(--bg); border-radius: 8px; padding: 8px 10px 8px 18px; width: max-content; max-width: calc(100vw - 24px); }
-  #toast button { background: transparent; color: inherit; border-color: currentColor; }
-  #toast.error { background: var(--error); }
-  [hidden] { display: none !important; }
-  @media (max-width: 620px) { #list { grid-template-columns: 1fr; } .detail { grid-template-columns: 1fr; padding: 16px; } .detail .poster { width: 130px; } .ratings { grid-template-columns: repeat(5, 1fr); } }
-</style>
+<link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <main>
   <header>
     <h1>Cosa guardo stasera</h1>
     <a id="series-link" href="/serie" hidden>Registra le serie già viste</a>
+    <a id="books-link" href="/libri" hidden>Libri</a>
   </header>
   <div class="filters">
     <div class="group" id="views" role="group" aria-label="Elenco"></div>
@@ -74,7 +29,7 @@
 <dialog id="dialog" aria-labelledby="detail-title"><button id="close">Chiudi</button><div class="detail" id="detail"></div></dialog>
 <div id="toast" role="status" hidden><span></span><button>Annulla</button></div>
 <script type="module">
-import { api, start, HAS_SERIES_PAGE } from "/backend.js";
+import { api, start, HAS_BOOKS_PAGE, HAS_SERIES_PAGE } from "/backend.js";
 
 const $ = id => document.getElementById(id);
 const PAGE_SIZE = 48;
@@ -262,6 +217,7 @@ $("close").onclick = () => $("dialog").close();
 $("dialog").onclick = event => { if (event.target === $("dialog")) $("dialog").close(); };
 
 $("series-link").hidden = !HAS_SERIES_PAGE;
+$("books-link").hidden = !HAS_BOOKS_PAGE;
 start(async () => {
   const result = await api("/api/recommendations");
   data = { ...result, services: result.services || [] };

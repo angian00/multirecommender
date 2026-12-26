@@ -3,7 +3,10 @@
     "site": "cosa-guardo-angian",
     "public": "web",
     "ignore": ["series.html", "backend-local.js", "**/.*"],
-    "rewrites": [{ "source": "/backend.js", "destination": "/backend-firebase.js" }],
+    "rewrites": [
+      { "source": "/backend.js", "destination": "/backend-firebase.js" },
+      { "source": "/libri", "destination": "/libri.html" }
+    ],
     "headers": [
       {
         "source": "**",
