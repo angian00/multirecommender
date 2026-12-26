@@ -30,8 +30,6 @@ def link_cell(links: dict, language: str) -> str:
         parts.append(f"[Apple{label}]({apple['url']})")
     if "mlol" in links:
         parts.append(f"[MLOL]({links['mlol']})")
-    if "mlol_it" in links:
-        parts.append(f"[MLOL in italiano]({links['mlol_it']})")
     return " · ".join(parts)
 
 
@@ -60,8 +58,8 @@ def render(suggestions: dict) -> str:
         items = [item for item in suggestions["items"] if item["source"] == source]
         lines += [f"## {heading} ({len(items)})", "", *([note, ""] if note else [])]
         if source == "new":
-            for genre, group in groupby(sorted(items, key=lambda item: (item["genre"], -item["predicted"])), lambda item: item["genre"]):
-                lines += [f"### {genre.capitalize()}", "", *table(list(group))]
+            for category, group in groupby(sorted(items, key=lambda item: (item["category"], -item["predicted"])), lambda item: item["category"]):
+                lines += [f"### {category}", "", *table(list(group))]
         else:
             lines += table(items)
     return "\n".join(lines)

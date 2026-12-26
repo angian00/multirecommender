@@ -11,6 +11,7 @@ import csv
 from collections import Counter
 
 from pipeline import store
+from pipeline.book_answers import shelf_category
 
 STATUSES = {"read": "read", "to-read": "to_read", "currently-reading": "reading"}
 
@@ -57,6 +58,9 @@ def main() -> None:
     print(f"Nuovi: {len(imported.keys() - current.keys())}, "
           f"cambiati: {sum(key in current and current[key] != book for key, book in imported.items())}, "
           f"non più nell'export (conservati): {len(current.keys() - imported.keys())}")
+    unclassified = [book["title"] for book in imported.values() if not shelf_category(book)]
+    if unclassified:
+        print(f"Senza una categoria unica ({len(unclassified)}):", *unclassified, sep="\n  ")
     if args.dry_run:
         print("Prova a vuoto: nessun file modificato")
         return

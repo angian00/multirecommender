@@ -13,6 +13,12 @@ from pipeline.open_library import normalize
 STATUSES = ("read", "reading", "abandoned", "to_read", "dismissed")
 RATEABLE = ("read", "abandoned")
 LIBRARY_STATUSES = ("read", "reading", "abandoned")
+# Gli scaffali di Goodreads usati come categorie: ogni libro ne ha una e una sola.
+CATEGORIES = (
+    "19th-century", "20th-century", "21th-century", "art", "biography", "chess", "cinema", "classics", "comics", "crime",
+    "fantasy", "fiction", "gothic", "history", "horror", "humour", "kids", "music", "non-fiction", "poetry", "religion",
+    "romance", "sci-fi", "science", "sport", "technology", "theater", "thriller", "western", "whodunit",
+)
 MLOL_OUTCOMES = ("yes", "no")
 MAX_RATING = 5
 KEY_FORMAT = re.compile(r"goodreads:[0-9]+|kindle:[A-Z0-9]{10}|openlibrary:OL[0-9]+W|title:[a-z0-9-]{1,200}")
@@ -33,11 +39,21 @@ def suggestion_key(item: dict) -> str:
     return "title:" + normalize(f"{item['title']} {item['author']}").replace(" ", "-")[:200]
 
 
-def validate(key: str, status: str | None, rating: int | None, mlol: str | None, date_read: str | None) -> None:
+def shelf_category(book: dict) -> str | None:
+    """La categoria di un libro di Goodreads; None se manca o se ce n'è più di una."""
+    categories = [shelf for shelf in book["shelves"] if shelf in CATEGORIES]
+    return categories[0] if len(categories) == 1 else None
+
+
+def validate(
+    key: str, status: str | None, rating: int | None, mlol: str | None, date_read: str | None, category: str | None
+) -> None:
     if not KEY_FORMAT.fullmatch(key):
         raise BookAnswerError("libro sconosciuto")
     if status is not None and status not in STATUSES or mlol is not None and mlol not in MLOL_OUTCOMES:
         raise BookAnswerError("risposta sconosciuta")
+    if category not in CATEGORIES and (category is not None or status in LIBRARY_STATUSES):
+        raise BookAnswerError("categoria mancante o sconosciuta")
     if rating is not None and (status not in RATEABLE or type(rating) is not int or not 1 <= rating <= MAX_RATING):
         raise BookAnswerError("voto non valido")
     if date_read is not None:
@@ -64,10 +80,12 @@ def suggestions_view(suggestions: dict, answers: dict) -> list[dict]:
             if not book_links.affordable(links.get("apple")):
                 links.pop("apple", None)
             preferred, *others = book_links.reading_titles(item)
-            fields = ("author", "year", "genre", "predicted", "reason", "source", "cover", "minutes")
+            fields = ("author", "year", "category", "summary", "predicted", "reason", "source", "cover", "minutes")
             view.append({
                 "key": key, "title": preferred, "other_title": others[0] if others else None,
+                "original_english": book_links.reading_language(item) == "en",
                 **{name: item.get(name) for name in fields}, "links": links, **answer,
+                **({"category": answers[key]["category"]} if answers.get(key, {}).get("category") else {}),
             })
     return view
 
@@ -77,7 +95,7 @@ def library_view(books: dict, covers: dict, answers: dict) -> list[dict]:
     cards = {
         f"goodreads:{key}": {
             "title": book["title"], "author": book["author"], "year": book["year"], "cover": covers.get(key),
-            "status": book["status"], "rating": book["rating"], "date_read": book["date_read"],
+            "status": book["status"], "rating": book["rating"], "category": shelf_category(book), "date_read": book["date_read"],
             "date": book["date_read"] or book["date_added"],
         }
         for key, book in books.items()
@@ -88,29 +106,32 @@ def library_view(books: dict, covers: dict, answers: dict) -> list[dict]:
             card = {"year": None, "cover": None, "date_read": None, **cards.get(key, {}), **known}
             cards[key] = {**card, "date": card["date_read"] or answer["date"]}
         elif key in cards:
-            cards[key]["mlol"] = answer["mlol"]
+            cards[key].update(mlol=answer["mlol"], category=answer.get("category") or cards[key]["category"])
     return [{"mlol": None, "key": key, **card} for key, card in cards.items() if card["status"] in LIBRARY_STATUSES]
 
 
 def describe(key: str, suggestions: dict, books: dict, covers: dict, answers: dict) -> dict | None:
     """Titolo e autore da conservare con la risposta, perché i consigli cambiano nel tempo."""
     if key in answers:
-        return {name: answers[key].get(name) for name in ("title", "author", "year", "cover")}
+        return {name: answers[key].get(name) for name in ("title", "author", "year", "cover", "category")}
     for item in suggestions.get("items", []):
         if suggestion_key(item) == key:
-            return {"title": book_links.reading_titles(item)[0], **{name: item.get(name) for name in ("author", "year", "cover")}}
+            return {"title": book_links.reading_titles(item)[0], **{name: item.get(name) for name in ("author", "year", "cover", "category")}}
     goodreads_id = key.removeprefix("goodreads:")
     if goodreads_id in books:
-        return {**{name: books[goodreads_id][name] for name in ("title", "author", "year")}, "cover": covers.get(goodreads_id)}
+        return {**{name: books[goodreads_id][name] for name in ("title", "author", "year")}, "cover": covers.get(goodreads_id), "category": shelf_category(books[goodreads_id])}
     return None
 
 
-def record(key: str, status: str | None, rating: int | None, mlol: str | None, date_read: str | None, date: str) -> None:
+def record(
+    key: str, status: str | None, rating: int | None, mlol: str | None, date_read: str | None, category: str | None, date: str
+) -> None:
     """date è il giorno della risposta, date_read quello di fine lettura."""
-    validate(key, status, rating, mlol, date_read)
     answers = store.load("book_answers")
     book = describe(key, store.load("book_suggestions"), store.load("books"), store.load("book_covers"), answers)
     if not book:
         raise BookAnswerError("libro sconosciuto")
-    answers[key] = {**book, "status": status, "rating": rating, "mlol": mlol, "date_read": date_read, "date": date}
+    category = category or book["category"]
+    validate(key, status, rating, mlol, date_read, category)
+    answers[key] = {**book, "status": status, "rating": rating, "mlol": mlol, "date_read": date_read, "category": category, "date": date}
     store.save("book_answers", answers)

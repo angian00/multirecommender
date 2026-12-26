@@ -22,7 +22,7 @@ def apply_answers(firestore: cloud.Firestore) -> list[dict]:
         try:
             book_answers.record(
                 key, field(document, "status"), field(document, "rating"), field(document, "mlol"),
-                field(document, "date_read"), document["updateTime"][:10],
+                field(document, "date_read"), field(document, "category"), document["updateTime"][:10],
             )
         except BookAnswerError as error:
             print(f"Risposta scartata per {key}: {error}")
@@ -36,7 +36,9 @@ def publish(firestore: cloud.Firestore) -> None:
         raise SystemExit("Nessun libro consigliato da pubblicare")
     items = book_answers.suggestions_view(suggestions, answers)
     library = book_answers.library_view(store.load("books"), store.load("book_covers"), answers)
-    cloud.publish_parts(firestore, "published", {"generated": suggestions["generated"], "items": items}, ROOT)
+    cloud.publish_parts(firestore, "published", {
+        "generated": suggestions["generated"], "categories": book_answers.CATEGORIES, "items": items,
+    }, ROOT)
     cloud.publish_parts(firestore, "library", {"items": library}, ROOT)
     print(f"Pubblicati {len(items)} libri consigliati e {len(library)} della libreria")
 

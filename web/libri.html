@@ -11,7 +11,6 @@
   .detail .poster { aspect-ratio: auto; min-height: 0; align-self: start; } .detail .no-cover { aspect-ratio: 2/3; }
   .ratings { grid-template-columns: repeat(5, 1fr); }
   .no-cover { display: flex; align-items: center; justify-content: center; padding: 8px; text-align: center; color: var(--muted); font-size: .8rem; overflow-wrap: anywhere; }
-  .button.plain { background: var(--panel); color: var(--ink); border-color: var(--line); }
 </style>
 </head>
 <body>
@@ -24,7 +23,7 @@
     <div class="group" id="views" role="group" aria-label="Elenco"></div>
     <select id="source" aria-label="Provenienza"></select>
     <select id="where" aria-label="Dove leggerlo"></select>
-    <select id="genre" aria-label="Genere"></select>
+    <select id="category" aria-label="Categoria"></select>
     <input type="search" id="search" placeholder="Cerca titolo o autore" aria-label="Cerca titolo o autore">
     <select id="sort" aria-label="Ordine"><option value="date">Più recenti</option><option value="rating">Voto più alto</option></select>
   </div>
@@ -48,9 +47,9 @@ const PLACES = {
   unchecked: ["MLOL da controllare", item => item.links.mlol && !item.mlol],
 };
 const STATUS_LABELS = { read: "letto", reading: "in lettura", abandoned: "abbandonato", to_read: "da leggere", dismissed: "non verrà più proposto" };
-const filters = { view: "all", source: "", where: "", genre: "", sort: "date" };
+const filters = { view: "all", source: "", where: "", category: "", sort: "date" };
 try { Object.assign(filters, JSON.parse(localStorage.getItem("book-filters"))); } catch {}
-let generated = "", search = "", limit = PAGE_SIZE, toastTimer;
+let generated = "", categories = [], search = "", limit = PAGE_SIZE, toastTimer;
 
 function make(tag, properties = {}, ...children) {
   const element = Object.assign(document.createElement(tag), properties);
@@ -60,7 +59,6 @@ function make(tag, properties = {}, ...children) {
 const plain = text => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const score = value => value.toLocaleString("it", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const euro = value => value ? value.toLocaleString("it", { style: "currency", currency: "EUR" }) : "gratis";
-const capital = text => text[0].toUpperCase() + text.slice(1);
 const isLibrary = () => filters.view === "library";
 // Anche i libri della mia lista e di Goodreads sono già "da leggere", senza doverli segnare di nuovo.
 const wanted = item => item.status === "to_read" || ["list", "goodreads"].includes(item.source);
@@ -75,16 +73,17 @@ function cover(item, size) {
   return image;
 }
 
-function matching(ignoreGenre) {
+function matching(ignoreCategory) {
+  const inCategory = item => ignoreCategory || !filters.category || item.category === filters.category;
   if (isLibrary()) {
     const byDate = (a, b) => (b.date ?? "").localeCompare(a.date ?? "");
-    return readBooks().filter(found).sort(filters.sort === "rating" ? (a, b) => (b.rating ?? 0) - (a.rating ?? 0) || byDate(a, b) : byDate);
+    return readBooks().filter(item => found(item) && inCategory(item)).sort(filters.sort === "rating" ? (a, b) => (b.rating ?? 0) - (a.rating ?? 0) || byDate(a, b) : byDate);
   }
   return suggestions().filter(item => found(item) &&
     (filters.view !== "to_read" || wanted(item)) &&
     (!filters.source || item.source === filters.source) &&
     PLACES[filters.where][1](item) &&
-    (ignoreGenre || !filters.genre || item.genre === filters.genre));
+    inCategory(item));
 }
 
 function options(id, entries) {
@@ -115,7 +114,7 @@ function card(item) {
     cover(item, "M"),
     make("div", {},
       make("h2", { textContent: item.title }),
-      make("p", { className: "muted small", textContent: [item.author, year(item.year), item.genre].filter(Boolean).join(" · ") }),
+      make("p", { className: "muted small", textContent: [item.author, year(item.year), item.category].filter(Boolean).join(" · ") }),
       make("p", { className: "small score", textContent: suggested ? `Voto previsto ${score(item.predicted)}` : verdict(item) }),
       suggested && item.reason ? make("p", { className: "small reason", textContent: item.reason }) : null,
       suggested ? make("p", { className: "where", textContent: places(item) }) : null));
@@ -127,7 +126,7 @@ function render() {
     button.setAttribute("aria-pressed", filters.view === value);
     return button;
   }));
-  for (const id of ["source", "where", "genre"]) $(id).hidden = isLibrary();
+  for (const id of ["source", "where"]) $(id).hidden = isLibrary();
   $("sort").hidden = !isLibrary();
   $("sort").value = filters.sort;
   if (isLibrary() && !libraryLoaded()) {
@@ -138,11 +137,8 @@ function render() {
   }
   options("source", Object.entries(SOURCES));
   options("where", Object.entries(PLACES).map(([value, [label]]) => [value, label]));
-  if (!isLibrary()) {
-    const genres = new Set(matching(true).map(item => item.genre).filter(Boolean));
-    if (filters.genre) genres.add(filters.genre);
-    options("genre", [["", "Tutti i generi"], ...[...genres].sort((a, b) => a.localeCompare(b, "it")).map(name => [name, capital(name)])]);
-  }
+  const used = new Set(matching(true).map(item => item.category));
+  options("category", [["", "Tutte le categorie"], ...categories.filter(name => used.has(name) || name === filters.category).map(name => [name, name])]);
   const items = matching();
   const updated = generated && !isLibrary() ? `scelti il ${new Date(generated).toLocaleDateString("it", { dateStyle: "long" })}` : "";
   $("status").textContent = [`${items.length} ${items.length === 1 ? "libro" : "libri"}`, updated].filter(Boolean).join(" · ");
@@ -155,13 +151,12 @@ const link = (href, textContent, className = "button") => make("a", { href, text
 
 function shops(item) {
   if (!item.links) return null;
-  const { kindle, apple, mlol, mlol_it: mlolItalian } = item.links;
-  const translated = mlolItalian && apple?.language === "it" ? " in italiano" : "";
+  const { kindle, apple, mlol } = item.links;
+  const translated = item.original_english && apple?.language === "it" ? " in italiano" : "";
   return make("div", { className: "offers" },
     link(kindle, item.source === "kindle" ? "Il tuo ebook su Amazon" : "Cerca su Kindle"),
     apple ? link(apple.url, `Apple Books${translated}, ${euro(apple.price)}`) : null,
-    mlol ? link(mlol, "Cerca su MLOL") : null,
-    mlolItalian ? link(mlolItalian, "MLOL in italiano", "button plain") : null);
+    mlol ? link(mlol, "Cerca su MLOL") : null);
 }
 
 function mlolCheck(item) {
@@ -184,20 +179,26 @@ function page(item) {
 }
 
 function openDetail(item) {
-  const facts = [item.other_title, item.author, year(item.year), item.genre];
+  const facts = [item.other_title, item.author, year(item.year), item.category];
   const read = ["read", "reading", "abandoned"].includes(item.status);
   const minutes = item.minutes ? `Hai già letto per ${item.minutes >= 60 ? `${Math.floor(item.minutes / 60)} h e ` : ""}${item.minutes % 60} min` : "";
   const reference = page(item);
   // Un libro già letto conserva la sua data, anche se manca: cambiare voto non vuol dire averlo finito oggi.
   const finished = make("input", { type: "date", id: "finished", max: today(), value: item.status === "read" ? item.date_read ?? "" : today() });
-  const record = (status, rating = null) => send(item, { status, rating, date_read: status === "read" ? finished.value || null : null }, `${item.title}: ${rating ? `voto ${rating}` : STATUS_LABELS[status]}`);
+  // La categoria è obbligatoria e unica: senza sceglierla non si registra niente.
+  const category = make("select", { id: "book-category", required: true }, ...(item.category ? [] : [make("option", { value: "", textContent: "Scegli…" })]),
+    ...categories.map(name => make("option", { value: name, textContent: name })));
+  category.value = item.category ?? "";
+  const submit = (changes, message) => { if (category.reportValidity()) send(item, { ...changes, category: category.value }, message); };
+  const record = (status, rating = null) => submit({ status, rating, date_read: status === "read" ? finished.value || null : null }, `${item.title}: ${rating ? `voto ${rating}` : STATUS_LABELS[status]}`);
   $("detail").replaceChildren(
     cover(item, "L"),
     make("div", {},
       make("h3", { id: "detail-title", textContent: item.title }),
       make("p", { className: "muted", textContent: facts.filter(Boolean).join(" · ") }),
       make("p", { textContent: read ? [verdict(item), item.date_read ? `finito il ${new Date(item.date_read).toLocaleDateString("it", { dateStyle: "long" })}` : ""].filter(Boolean).join(" · ") : [`Voto previsto ${score(item.predicted)} su 5`, SOURCES[item.source], item.status ? STATUS_LABELS[item.status] : ""].filter(Boolean).join(" · ") }),
-      !read && item.reason ? make("p", { textContent: item.reason }) : null,
+      item.summary ? make("p", { textContent: item.summary }) : null,
+      !read && item.reason ? make("p", { className: "small", textContent: `Perché te lo consiglio: ${item.reason}` }) : null,
       minutes ? make("p", { className: "small muted", textContent: minutes }) : null,
       shops(item), mlolCheck(item),
       reference ? make("p", {}, link(...reference, "")) : null,
@@ -206,7 +207,8 @@ function openDetail(item) {
         make("div", { className: "ratings" }, ...[1, 2, 3, 4, 5].map(value =>
           make("button", { textContent: value, ariaLabel: `Voto ${value} su 5`, ariaPressed: item.rating === value, onclick: () => record("read", value) }))),
         make("div", { className: "group", style: "align-items:center" }, make("label", { htmlFor: "finished", textContent: "Finito il" }), finished,
-          item.status === "read" ? make("button", { textContent: "Salva data", onclick: () => send(item, { date_read: finished.value || null }, `${item.title}: data salvata`) }) : null),
+          make("label", { htmlFor: "book-category", textContent: "Categoria" }), category,
+          read ? make("button", { textContent: "Salva", onclick: () => submit(item.status === "read" ? { date_read: finished.value || null } : {}, `${item.title}: modifiche salvate`) }) : null),
         make("div", { className: "group" }, ...[["read", "Letto, senza voto"], ["reading", "In lettura"], ["abandoned", "Abbandonato"], ["to_read", "Da leggere"], ["dismissed", "Non mi interessa"]]
           .filter(([status]) => status !== item.status && !(item.rating && status === "read") && !(read && status === "dismissed"))
           .map(([status, label]) => make("button", { textContent: label, onclick: () => record(status) }))))));
@@ -238,7 +240,7 @@ const send = (item, changes, message) => attempt(async () => {
   toast(message, () => attempt(async () => { await undo(); $("dialog").close(); $("toast").hidden = true; }));
 });
 
-for (const id of ["source", "where", "genre", "sort"]) $(id).onchange = event => update({ [id]: event.target.value });
+for (const id of ["source", "where", "category", "sort"]) $(id).onchange = event => update({ [id]: event.target.value });
 $("search").oninput = event => { search = plain(event.target.value.trim()); limit = PAGE_SIZE; render(); };
 $("more").onclick = () => { limit += PAGE_SIZE; render(); };
 $("close").onclick = () => $("dialog").close();
@@ -247,7 +249,8 @@ $("dialog").onclick = event => { if (event.target === $("dialog")) $("dialog").c
 start(async () => {
   if (!(filters.source in SOURCES)) filters.source = "";
   if (!(filters.where in PLACES)) filters.where = "";
-  generated = await load();
+  ({ generated = "", categories = [] } = await load());
+  if (!categories.includes(filters.category)) filters.category = "";
   render();
   if (isLibrary()) await openLibrary();
 }).catch(error => { $("status").textContent = error.message; });

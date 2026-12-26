@@ -58,10 +58,9 @@ class LinksTest(unittest.TestCase):
         with patch.object(book_links, "find_apple", return_value=None):
             english, french = (book_suggestions.links(book, {}) for book in (self.ENGLISH, self.FRENCH))
         self.assertIn("The+Martian", english["kindle"])
-        self.assertIn("The+Martian", english["mlol"])
-        self.assertIn("uomo+di+Marte", english["mlol_it"])
+        self.assertIn("uomo+di+Marte", english["mlol"])
         self.assertIn("Lo+straniero", french["kindle"])
-        self.assertNotIn("mlol_it", french)
+        self.assertIn("Lo+straniero", french["mlol"])
 
     def test_translation_only_when_the_original_is_missing_or_expensive(self):
         def find(original_price):

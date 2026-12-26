@@ -5,8 +5,9 @@ Uso: python3 -m pipeline.book_suggestions data/book_proposals.json
 Ogni proposta ha predicted (1-5), reason e source:
 - "kindle": ebook già acquistato, indicato da asin;
 - "goodreads": libro già segnato da leggere, indicato da goodreads_id (title solo se diverso da quello di Goodreads);
-- "list": libro della lista personale, con title (originale), title_it, author, year, genre;
+- "list": libro della lista personale, con title (originale), title_it, author, year, category, summary;
 - "new": libro proposto dal modello, con gli stessi campi.
+category è una di book_answers.CATEGORIES, obbligatoria per tutti.
 language è la lingua originale; se manca, è l'inglese.
 
 Un libro nuovo è accettato solo se esiste su Open Library con quell'autore. Quelli della lista
@@ -91,16 +92,13 @@ def add_answered(books: dict, works: dict, answers: dict) -> tuple[dict, dict]:
 def links(proposal: dict, cache: dict) -> dict:
     if proposal["source"] == "kindle":
         return {"kindle": book_links.kindle_page(proposal["asin"])}
-    (preferred, *others), author = book_links.reading_titles(proposal), proposal["author"]
-    result = {
+    preferred, author = book_links.reading_titles(proposal)[0], proposal["author"]
+    return {
         "kindle": book_links.kindle_search(preferred, author),
         "apple": book_links.find_apple(proposal, cache),
-        "mlol": book_links.mlol_search(preferred, author),
+        # MLOL ha pochissimi libri in lingua originale: si cerca sempre il titolo italiano, se è noto.
+        "mlol": book_links.mlol_search(proposal.get("title_it") or proposal["title"], author),
     }
-    # MLOL ha soprattutto edizioni italiane: per i libri inglesi si offre anche quella ricerca.
-    if others and book_links.reading_language(proposal) == "en":
-        result["mlol_it"] = book_links.mlol_search(others[0], author)
-    return result
 
 
 def main() -> None:
@@ -108,6 +106,9 @@ def main() -> None:
     parser.add_argument("proposals")
     args = parser.parse_args()
     proposals = json.loads(Path(args.proposals).read_text(encoding="utf-8"))
+    unclassified = [p.get("title") or p.get("goodreads_id") or p.get("asin") for p in proposals if p.get("category") not in book_answers.CATEGORIES]
+    if unclassified:
+        raise SystemExit(f"Proposte senza una categoria valida: {', '.join(unclassified)}")
     books, kindle, works = store.load("books"), store.load("kindle"), open_library.load_cache()
     answers, apple = store.load("book_answers"), book_links.load_cache()
     library, library_works = add_answered(books, works, answers)

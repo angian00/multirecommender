@@ -91,7 +91,7 @@ Le proposte hanno quattro provenienze: ebook già acquistati, mia lista personal
 
 Regola: niente biografie, anche romanzate, di persone di cui ho già letto una biografia.
 
-Leggo in italiano e in inglese. Per i libri scritti in inglese ho una preferenza per l'originale: titolo e collegamenti puntano all'edizione inglese, con quella italiana come alternativa su MLOL, e su Apple Books solo se l'originale manca o costa almeno 10 euro. Per le altre lingue si propone la traduzione italiana. La lingua originale sta nel campo `language` di ogni proposta.
+Leggo in italiano e in inglese. Per i libri scritti in inglese ho una preferenza per l'originale: titolo e collegamenti puntano all'edizione inglese; su Apple Books si ripiega su quella italiana solo se l'originale manca o costa almeno 10 euro. Fa eccezione MLOL, che ha pochissimi libri in lingua originale: si cerca sempre il titolo italiano. Per le altre lingue si propone la traduzione italiana. La lingua originale sta nel campo `language` di ogni proposta.
 
 ### Quanto prevede
 
@@ -112,8 +112,10 @@ Hardcover si aggiunge solo se, sugli stessi 80 libri, migliora questi numeri.
 Pagina `/libri` sullo stesso sito dei film (https://cosa-guardo-angian.web.app/libri), così basta un solo accesso con Google. È collegata alla voce "Libri" della sezione *Recommendation* e alla pagina dei film. È solo online: la webapp locale non la include.
 
 - **Elenchi**: consigliati; da leggere (mia lista, Goodreads e libri segnati sul sito); già letti, in lettura o abbandonati.
-- **Filtri**: provenienza, dove leggerlo (Apple Books sotto i 10 euro, trovati su MLOL, MLOL da controllare), genere, ricerca per titolo o autore.
+- **Filtri**: provenienza, dove leggerlo (Apple Books sotto i 10 euro, trovati su MLOL, MLOL da controllare), categoria, ricerca per titolo o autore.
 - **Risposte**: voto da 1 a 5, letto senza voto, in lettura, abbandonato, da leggere, non mi interessa, esito MLOL.
+- **Categoria**: una sola per libro e obbligatoria. Sono i 30 scaffali che uso su Goodreads, con lo stesso nome (`CATEGORIES` in `pipeline/book_answers.py`); `found-ebook` e `found-library` restano annotazioni. I consigli arrivano già con una categoria, che si può cambiare. L'import segnala i libri di Goodreads che non ne hanno una o ne hanno più di una.
+- **Riassunto**: nella scheda dei libri consigliati, scritto dal modello linguistico insieme alla proposta. Può contenere imprecisioni.
 - **Data di fine lettura**: registrata con ogni libro letto. Parte dal giorno in cui do il voto e si può cambiare. Per i libri già letti resta quella di Goodreads; se manca, cambiare voto non la inventa.
 
 Le risposte restano in Firestore (`apps/books/answers`) fino all'aggiornamento notturno: `python3 -m pipeline.books_online` le registra in `data/book_answers.json`, nel repository privato, e ripubblica consigli e libreria. Prevalgono sui dati di Goodreads e contano nella generazione successiva: un libro letto o scartato non viene riproposto.

@@ -17,15 +17,18 @@ async function guarded(action) {
 export const load = () => guarded(async () => {
   const [result, pending] = await Promise.all([readParts(`${ROOT}/published`, { items: [] }), readAll(`${ROOT}/answers`)]);
   answers.clear();
-  for (const answer of pending.docs) { const { key, status, rating, mlol, date_read } = answer.data(); answers.set(key, { status, rating, mlol, date_read }); }
+  for (const answer of pending.docs) { const { key, at, ...answered } = answer.data(); answers.set(key, answered); }
   published = result;
-  return published.generated;
+  return published;
 });
 
 export const loadLibrary = () => guarded(async () => { library ??= (await readParts(`${ROOT}/library`, { items: [] })).items; });
 export const libraryLoaded = () => library !== null;
 
-const withAnswer = item => answers.has(item.key) ? { ...item, ...answers.get(item.key) } : item;
+function withAnswer(item) {
+  const answered = answers.get(item.key);
+  return answered ? { ...item, ...answered, category: answered.category ?? item.category } : item;
+}
 
 export const suggestions = () => published.items.map(withAnswer).filter(item => !item.status || item.status === "to_read");
 
@@ -47,7 +50,7 @@ export async function answer(item, changes) {
     if (value) { await saveAnswer(answerPath(item.key), { key: item.key, ...value }); answers.set(item.key, value); }
     else { await deleteAnswer(answerPath(item.key)); answers.delete(item.key); }
   });
-  await write({ status: item.status ?? null, rating: item.rating ?? null, mlol: item.mlol ?? null, date_read: item.date_read ?? null, ...changes });
+  await write({ status: item.status ?? null, rating: item.rating ?? null, mlol: item.mlol ?? null, date_read: item.date_read ?? null, category: item.category ?? null, ...changes });
   return () => write(previous);
 }
 
